@@ -89,7 +89,7 @@ export const DepositLedger = ({ deposits, onChange, readOnly = false, compact = 
               <span className="text-muted-foreground shrink-0 w-24">{d.date}</span>
               <span className="font-semibold text-green-700 dark:text-green-400 shrink-0 w-20 text-right">{formatCurrency(d.amount)}</span>
               {d.method && <span className="shrink-0 px-1.5 py-0.5 rounded bg-muted text-muted-foreground text-[10px]">{methodLabel(d.method)}</span>}
-              {d.note && <span className="text-muted-foreground italic flex-1 truncate">"{d.note}"</span>}
+              {d.note && <span className="text-foreground flex-1 min-w-0 whitespace-normal break-words">{d.note}</span>}
               {!d.note && <span className="flex-1" />}
               {usage?.[d.id] && (
                 <button

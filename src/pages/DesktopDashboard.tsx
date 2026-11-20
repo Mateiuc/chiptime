@@ -2379,9 +2379,9 @@ const DesktopDashboard = () => {
 
       {/* Deposit Ledger Dialog */}
       <Dialog open={!!depositDialog} onOpenChange={open => !open && setDepositDialog(null)}>
-        <DialogContent className="max-w-lg">
-          <DialogHeader>
-            <DialogTitle>Deposits — {depositDialog?.name}</DialogTitle>
+        <DialogContent className="left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[95vw] max-w-3xl h-auto max-h-[85vh] overflow-y-auto rounded-xl border-2 p-6">
+          <DialogHeader className="border-b-2 pb-3">
+            <DialogTitle className="text-xl font-bold">Deposits — {depositDialog?.name}</DialogTitle>
           </DialogHeader>
           {depositDialog && (() => {
             const isClient = depositDialog.type === 'client' && !depositDialog.id.includes('__vehicles');

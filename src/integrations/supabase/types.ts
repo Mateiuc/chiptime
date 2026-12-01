@@ -16,21 +16,22 @@ export type Database = {
     Tables: {
       app_sync: {
         Row: {
-          data: Json
+          data: NonNullable<Json>
           data_version: number
           sync_id: string
           updated_at: string
           workspace_id: string | null
         }
+        ComputedFields: never
         Insert: {
-          data?: Json
+          data?: NonNullable<Json>
           data_version?: number
           sync_id: string
           updated_at?: string
           workspace_id?: string | null
         }
         Update: {
-          data?: Json
+          data?: NonNullable<Json>
           data_version?: number
           sync_id?: string
           updated_at?: string
@@ -43,7 +44,7 @@ export type Database = {
           access_code: string | null
           client_local_id: string
           client_name: string
-          data: Json
+          data: NonNullable<Json>
           failed_attempts: number
           first_failed_at: string | null
           id: string
@@ -51,11 +52,12 @@ export type Database = {
           updated_at: string
           workspace_id: string | null
         }
+        ComputedFields: never
         Insert: {
           access_code?: string | null
           client_local_id: string
           client_name: string
-          data?: Json
+          data?: NonNullable<Json>
           failed_attempts?: number
           first_failed_at?: string | null
           id: string
@@ -67,7 +69,7 @@ export type Database = {
           access_code?: string | null
           client_local_id?: string
           client_name?: string
-          data?: Json
+          data?: NonNullable<Json>
           failed_attempts?: number
           first_failed_at?: string | null
           id?: string
@@ -94,6 +96,7 @@ export type Database = {
           nickname: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           display_name?: string | null
@@ -119,6 +122,7 @@ export type Database = {
           ip: string
           window_start: string
         }
+        ComputedFields: never
         Insert: {
           bucket_key: string
           count?: number
@@ -144,6 +148,7 @@ export type Database = {
           used_by: string | null
           workspace_id: string
         }
+        ComputedFields: never
         Insert: {
           code: string
           created_at?: string
@@ -182,6 +187,7 @@ export type Database = {
           user_id: string
           workspace_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -214,6 +220,7 @@ export type Database = {
           name: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -235,7 +242,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      claim_unclaimed_workspace: { Args: never; Returns: string }
+      claim_unclaimed_workspace: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
       consume_rate_limit: {
         Args: { _ip: string; _key: string; _max: number; _window_sec: number }
         Returns: {

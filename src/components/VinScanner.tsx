@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { X, Bug, Copy, Flashlight, Sun, ZoomIn, ZoomOut } from 'lucide-react';
 import { validateVinStrict } from '@/lib/vinDecoder';
+import { createVinConsensus } from '@/lib/vinConsensus';
 import { readVinWithClaude, type OcrResult as ClaudeOcrResult } from '@/lib/claudeVinOcr';
 import { readVinWithTesseract, type OcrResult as TesseractOcrResult } from '@/lib/tesseractVinOcr';
 import { useNotifications } from '@/hooks/useNotifications';
@@ -547,6 +548,7 @@ const VinScanner: React.FC<VinScannerProps> = ({
     }
     const context = canvas.getContext('2d');
     let attempts = 0;
+    const consensus = createVinConsensus();
 
     if (!context) {
       setIsScanning(false);
@@ -556,7 +558,10 @@ const VinScanner: React.FC<VinScannerProps> = ({
     // Continuous scan loop
     while (scanningRef.current) {
       try {
-        if (!containerRef.current || !guideRef.current) continue;
+        if (!containerRef.current || !guideRef.current || !video.videoWidth) {
+          await new Promise(resolve => setTimeout(resolve, 200));
+          continue;
+        }
         attempts++;
 
         let base64: string;
@@ -675,10 +680,15 @@ const VinScanner: React.FC<VinScannerProps> = ({
           clearTimeout(timeoutId);
         }
 
-        // If valid VIN found with strict validation, stop scanning
-        if (vin && validateVinStrict(vin)) {
-          dlog('[VIN Scan] Valid VIN detected:', vin);
-          onVinDetected(vin);
+        // The offline reader is only trusted with a correct check digit. The AI
+        // reader is also trusted when two frames in a row agree, because cars
+        // built outside North America have no check digit.
+        const accepted = ocrProvider === 'claude'
+          ? consensus.push(vin)
+          : (vin && validateVinStrict(vin) ? vin : null);
+        if (accepted) {
+          dlog('[VIN Scan] Valid VIN detected:', accepted);
+          onVinDetected(accepted);
           stopCamera();
           scanningRef.current = false;
           setIsScanning(false);
@@ -689,12 +699,14 @@ const VinScanner: React.FC<VinScannerProps> = ({
         if (attempts % 5 === 0) {
           toast({
             title: 'Still scanning…',
-            description: 'No VIN detected yet. Tip: fill the frame, avoid glare, and align the VIN horizontally.',
+            description: ocrProvider === 'claude'
+              ? 'No VIN detected yet. Move closer so the VIN is sharp, and avoid glare.'
+              : 'No VIN detected yet. Tip: fill the frame, avoid glare, and align the VIN horizontally.',
           });
         }
 
-        // Wait 1 second before next capture
-        await new Promise(resolve => setTimeout(resolve, 1000));
+        // Short pause before the next capture
+        await new Promise(resolve => setTimeout(resolve, ocrProvider === 'claude' ? 400 : 1000));
 
       } catch (error) {
         console.error('OCR error:', error);

@@ -1,6 +1,6 @@
 // VIN reading through the app's backend AI (Claude vision). No device API key.
 import { supabase } from '@/integrations/supabase/client';
-import { validateVinStrict } from '@/lib/vinDecoder';
+import { validateVin, validateVinStrict } from '@/lib/vinDecoder';
 
 export interface OcrResult {
   vin: string | null;
@@ -28,7 +28,9 @@ export async function readVinWithClaude(args: Args): Promise<string | null | Ocr
   }
 
   const vin: string | null = data?.vin || null;
-  const accepted = vin && validateVinStrict(vin) ? vin : null;
+  // Any well-formed 17-character VIN is returned; cars built for markets outside
+  // North America have no check digit, so the caller decides how far to trust it.
+  const accepted = vin && validateVin(vin) ? vin : null;
 
   if (!debug) return accepted;
 

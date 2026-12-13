@@ -1,6 +1,6 @@
 import { dlog } from '@/lib/devLog';
 import { useState, useEffect, useRef } from 'react';
-import { Check, User, Loader2, X, Contact } from 'lucide-react';
+import { Check, User, Loader2, X, Contact, ClipboardPaste, FileUp } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import {
@@ -15,6 +15,7 @@ import { contactsService, PhoneContact } from '@/services/contactsService';
 import { Client } from '@/types';
 import { useNotifications } from '@/hooks/useNotifications';
 import { Capacitor } from '@capacitor/core';
+import { parseContactText } from '@/lib/contactImport';
 
 interface ContactComboboxProps {
   value: string;
@@ -36,6 +37,8 @@ export const ContactCombobox = ({
   const [isLoading, setIsLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [isFocused, setIsFocused] = useState(false);
+  const [showImport, setShowImport] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   
   const inputRef = useRef<HTMLInputElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -134,15 +137,54 @@ export const ContactCombobox = ({
     inputRef.current?.focus();
   };
 
-  // Handle picking contact via browser Contact Picker API (PWA)
-  const handlePickContact = async () => {
-    // Check if API is supported when user clicks
-    if (!contactsService.isContactPickerSupported()) {
+  // Use a contact that was copied or shared from the phone's Contacts app
+  const useImportedText = (text: string) => {
+    const contact = parseContactText(text);
+    if (!contact) {
       toast({
-        title: 'Not Available',
-        description: 'Please type the client name manually.',
+        title: 'No contact found',
+        description: 'Copy the contact in your Contacts app first, then tap Paste contact.',
         variant: 'destructive',
       });
+      return;
+    }
+    if (!contact.name) {
+      contact.name = contactsService.getBestPhoneNumber(contact.phoneNumbers) || 'Unknown';
+    }
+    setShowImport(false);
+    handleContactSelect(contact);
+    onPendingNameChange?.(contact.name);
+  };
+
+  const handlePasteContact = async () => {
+    try {
+      const text = await navigator.clipboard.readText();
+      useImportedText(text);
+    } catch {
+      toast({
+        title: 'Paste was not allowed',
+        description: 'Tap Paste contact again and choose Paste when the phone asks.',
+        variant: 'destructive',
+      });
+    }
+  };
+
+  const handleContactFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      useImportedText(await file.text());
+    } catch {
+      toast({ title: 'Could not read that file', variant: 'destructive' });
+    }
+  };
+
+  // Open the phone's contact list where the browser allows it (Android);
+  // elsewhere (iPhone) offer paste / contact card instead.
+  const handlePickContact = async () => {
+    if (!contactsService.isContactPickerSupported()) {
+      setShowImport(v => !v);
       return;
     }
 
@@ -177,6 +219,30 @@ export const ContactCombobox = ({
           Pick from Contacts
         </Button>
       )}
+
+      {!isNativePlatform && showImport && (
+        <div className="mb-3 rounded-lg border-2 border-border bg-card p-3 space-y-2 text-left">
+          <p className="text-sm font-semibold text-foreground">
+            In your Contacts app, press and hold the person and tap Copy. Then come back and tap Paste contact.
+          </p>
+          <Button type="button" variant="outline" onClick={handlePasteContact} className="w-full border-2 font-bold">
+            <ClipboardPaste className="mr-2 h-5 w-5" />
+            Paste contact
+          </Button>
+          <Button type="button" variant="outline" onClick={() => fileInputRef.current?.click()} className="w-full border-2 font-bold">
+            <FileUp className="mr-2 h-5 w-5" />
+            Choose contact card file
+          </Button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".vcf,text/vcard,text/x-vcard"
+            className="hidden"
+            aria-label="Contact card file"
+            onChange={handleContactFile}
+          />
+        </div>
+      )}
       
       <div className="relative flex items-center justify-center">
         <Input
@@ -195,6 +261,8 @@ export const ContactCombobox = ({
             setIsFocused(true);
             if (searchQuery) setOpen(true);
           }}
+          name="name"
+          autoComplete="name"
           placeholder="Search or type client name..."
           className="pr-8 text-center"
         />

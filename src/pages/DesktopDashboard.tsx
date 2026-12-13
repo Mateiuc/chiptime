@@ -39,10 +39,12 @@ import { getSessionColorScheme } from '@/lib/sessionColors';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { PhoneContact } from '@/services/contactsService';
 import jsPDF from 'jspdf';
-import { stripDiacritics, mergePdfs } from '@/lib/pdfUtils';
+import { stripDiacritics, downloadBlob } from '@/lib/pdfUtils';
 import { supabase } from '@/integrations/supabase/client';
 import { appSyncService } from '@/services/appSyncService';
-import { resolveDiagnosticPdfUrl } from '@/services/diagnosticPdfService';
+import { billWithDiagnostic } from '@/lib/billDiagnostic';
+// Shown even when on-screen messages are turned off in Settings.
+import { toast as alwaysToast } from '@/hooks/use-toast';
 import { renderBillPdf } from '@/lib/billPdfRenderer';
 import { useAuth } from '@/contexts/AuthContext';
 import { useWorkers } from '@/lib/workers';
@@ -693,32 +695,18 @@ const DesktopDashboard = () => {
   const generateBillPdf = async (task: Task, client: Client, vehicle: Vehicle) => {
     const doc = await renderBillPdf({ task, client, vehicle, settings, deposit: depositForTask(task, vehicles, tasks, client, getTaskCost) });
 
-    // Merge diagnostic PDF if present.
-    if (task.diagnosticPdfUrl || task.diagnosticPdfPath) {
-      try {
-        const freshUrl = await resolveDiagnosticPdfUrl({
-          path: task.diagnosticPdfPath,
-          url: task.diagnosticPdfUrl,
-        });
-        if (freshUrl) {
-          const billBlob = doc.output('blob');
-          const merged = await mergePdfs(billBlob, freshUrl);
-          const url = URL.createObjectURL(merged);
-          const a = document.createElement('a');
-          a.href = url;
-          a.download = `invoice-${stripDiacritics(client.name)}-${vehicle.vin}.pdf`;
-          a.click();
-          URL.revokeObjectURL(url);
-          toast({ title: 'Bill PDF Generated', description: 'Includes diagnostic report' });
-          return;
-        }
-      } catch (e) {
-        console.warn('Failed to merge diagnostic PDF, saving without it:', e);
-      }
+    const fileName = `invoice-${stripDiacritics(client.name)}-${vehicle.vin}.pdf`;
+    const bill = await billWithDiagnostic(doc, task);
+    downloadBlob(bill.blob, fileName);
+    if (bill.error) {
+      alwaysToast({
+        title: 'Bill saved WITHOUT the diagnostic report',
+        description: `${bill.error}. Press Bill again to retry.`,
+        variant: 'destructive',
+      });
+    } else {
+      toast({ title: 'Bill PDF Generated', description: bill.attached ? 'Includes diagnostic report' : undefined });
     }
-
-    doc.save(`invoice-${stripDiacritics(client.name)}-${vehicle.vin}.pdf`);
-    toast({ title: 'Bill PDF Generated' });
   };
 
 
@@ -757,11 +745,11 @@ const DesktopDashboard = () => {
     input.click();
   };
 
-  const handleGenerateBillAndMarkBilled = (task: Task) => {
+  const handleGenerateBillAndMarkBilled = async (task: Task) => {
     const client = clients.find(c => c.id === task.clientId);
     const vehicle = vehicles.find(v => v.id === task.vehicleId);
     if (client && vehicle) {
-      generateBillPdf(task, client, vehicle);
+      await generateBillPdf(task, client, vehicle);
       handleMarkBilled(task.id);
     }
   };

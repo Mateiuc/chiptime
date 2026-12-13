@@ -21,9 +21,11 @@ import { useNotifications } from '@/hooks/useNotifications';
 import { EditTaskDialog } from './EditTaskDialog';
 import { getVehicleColorScheme, VehicleColorScheme } from '@/lib/vehicleColors';
 import { renderBillPdf } from '@/lib/billPdfRenderer';
-import { stripDiacritics, mergePdfs } from '@/lib/pdfUtils';
+import { stripDiacritics, downloadBlob } from '@/lib/pdfUtils';
 import { supabase } from '@/integrations/supabase/client';
-import { resolveDiagnosticPdfUrl } from '@/services/diagnosticPdfService';
+import { billWithDiagnostic } from '@/lib/billDiagnostic';
+// Shown even when on-screen messages are turned off in Settings.
+import { toast as alwaysToast } from '@/hooks/use-toast';
 import { PORTAL_BASE_URL } from '@/lib/clientPortalUtils';
 import { ImportedBadge } from '@/components/ImportedBadge';
 import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
@@ -372,30 +374,30 @@ export const TaskCard = ({
       const deposit = taskDeposit;
       const displayedTotal = deposit > 0 ? Math.max(0, totalCost - deposit) : totalCost;
 
-      // Merge diagnostic PDF if available (task-level).
-      if (task.diagnosticPdfUrl || task.diagnosticPdfPath) {
-        try {
-          const freshUrl = await resolveDiagnosticPdfUrl({ path: task.diagnosticPdfPath, url: task.diagnosticPdfUrl });
-          if (!freshUrl) throw new Error('Could not resolve diagnostic PDF URL');
-          const billBlob = doc.output('blob');
-          const mergedBlob = await mergePdfs(billBlob, freshUrl);
-          const reader = new FileReader();
-          const mergedBase64 = await new Promise<string>((resolve, reject) => {
-            reader.onloadend = () => resolve((reader.result as string).split(',')[1]);
-            reader.onerror = reject;
-            reader.readAsDataURL(mergedBlob);
-          });
-          return {
-            pdfBase64: mergedBase64,
-            fileName,
-            totalCost: displayedTotal,
-            vehicleInfo: vehicleInfoStr,
-            clientName: client?.name || 'Client',
-            clientPhone: client?.phone,
-          };
-        } catch (mergeError) {
-          console.warn('Failed to merge diagnostic PDF:', mergeError);
-        }
+      // Append the task's diagnostic report; say so when it cannot be attached.
+      const bill = await billWithDiagnostic(doc, task);
+      if (bill.error) {
+        alwaysToast({
+          title: 'Bill made WITHOUT the diagnostic report',
+          description: `${bill.error}. Try again.`,
+          variant: 'destructive',
+        });
+      }
+      if (bill.attached) {
+        const reader = new FileReader();
+        const mergedBase64 = await new Promise<string>((resolve, reject) => {
+          reader.onloadend = () => resolve((reader.result as string).split(',')[1]);
+          reader.onerror = reject;
+          reader.readAsDataURL(bill.blob);
+        });
+        return {
+          pdfBase64: mergedBase64,
+          fileName,
+          totalCost: displayedTotal,
+          vehicleInfo: vehicleInfoStr,
+          clientName: client?.name || 'Client',
+          clientPhone: client?.phone,
+        };
       }
 
       const pdfBase64 = doc.output('datauristring').split(',')[1];
@@ -434,27 +436,20 @@ export const TaskCard = ({
       const doc = await renderBillPdf({ task, client, vehicle, settings, deposit: taskDeposit });
       const fileName = `preview_${sanitizeForFilename(client?.name)}_${sanitizeForFilename(vehicle?.make)}_${formatDateForFilename(task.createdAt)}.pdf`;
 
-      if (task.diagnosticPdfUrl || task.diagnosticPdfPath) {
-        try {
-          const freshUrl = await resolveDiagnosticPdfUrl({ path: task.diagnosticPdfPath, url: task.diagnosticPdfUrl });
-          if (!freshUrl) throw new Error('Could not resolve diagnostic PDF URL');
-          const billBlob = doc.output('blob');
-          const mergedBlob = await mergePdfs(billBlob, freshUrl);
-          const url = URL.createObjectURL(mergedBlob);
-          const a = document.createElement('a');
-          a.href = url;
-          a.download = fileName;
-          a.click();
-          URL.revokeObjectURL(url);
-          toast({ title: 'Preview Generated', description: 'Includes diagnostic report' });
-          return;
-        } catch (mergeError) {
-          console.warn('Failed to merge diagnostic PDF in preview:', mergeError);
-        }
+      const bill = await billWithDiagnostic(doc, task);
+      downloadBlob(bill.blob, fileName);
+      if (bill.error) {
+        alwaysToast({
+          title: 'Preview saved WITHOUT the diagnostic report',
+          description: `${bill.error}. Try again.`,
+          variant: 'destructive',
+        });
+      } else {
+        toast({
+          title: 'Preview Generated',
+          description: bill.attached ? 'Includes diagnostic report' : `Preview saved as ${fileName}`,
+        });
       }
-
-      doc.save(fileName);
-      toast({ title: 'Preview Generated', description: `Preview saved as ${fileName}` });
     } catch (error) {
       console.error('Preview PDF generation error:', error);
       toast({

@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect, useRef } from 'react';
-import { Settings as SettingsIcon, Search, Upload, Download, Pencil, Trash2, Receipt, DollarSign, ChevronDown, ChevronRight, ImageOff, Car, Mail, Phone, CreditCard, ArrowRightLeft, TrendingUp, Plus, FileText, ExternalLink, Save, X, UserPlus, ArrowUp, ArrowDown, BarChart3, Printer, KeyRound, Link2, Eye, Users, FileUp, Square, Play, Pause } from 'lucide-react';
+import { Settings as SettingsIcon, Search, Upload, Download, Pencil, Trash2, Receipt, DollarSign, ChevronDown, ChevronRight, ImageOff, Car, Mail, Phone, CreditCard, ArrowRightLeft, TrendingUp, Plus, FileText, ExternalLink, Save, X, UserPlus, ArrowUp, ArrowDown, BarChart3, Printer, KeyRound, Link2, Eye, Users, FileUp, Square, Play, Pause, ArrowLeft } from 'lucide-react';
 import { CompleteWorkDialog } from '@/components/CompleteWorkDialog';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -331,6 +331,11 @@ const DesktopDashboard = () => {
   const [expandedVehicles, setExpandedVehicles] = useState<Set<string>>(new Set());
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
   const [selectedClientId, setSelectedClientId] = useState<string | null>(null);
+  // On phones the list and the client page share one scroll area: start each at the top.
+  const treeScrollRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    treeScrollRef.current?.scrollTo({ top: 0 });
+  }, [selectedClientId]);
 
   // Dialog state
   const [showAddClient, setShowAddClient] = useState(false);
@@ -1167,14 +1172,14 @@ const DesktopDashboard = () => {
   };
 
   return (
-    <div className="h-screen flex flex-col bg-background">
+    <div className="h-[100dvh] flex flex-col bg-background">
       {/* Header */}
-      <header className="bg-gradient-to-r from-primary via-primary/90 to-primary/80 shadow-lg shrink-0">
-        <div className="px-6 py-3 flex items-center justify-between">
+      <header className="bg-gradient-to-r from-primary via-primary/90 to-primary/80 shadow-lg shrink-0 pt-[env(safe-area-inset-top)]">
+        <div className="px-3 py-2 md:px-6 md:py-3 flex flex-col gap-2 md:flex-row md:items-center md:justify-between md:gap-0">
           <div className="flex items-center gap-4">
             <div>
-              <h1 className="text-xl font-bold text-primary-foreground leading-tight">Chip's Time</h1>
-              <p className="text-xs text-primary-foreground/60">Desktop Dashboard</p>
+              <h1 className="text-base md:text-xl font-bold text-primary-foreground leading-tight">Chip's Time</h1>
+              <p className="hidden md:block text-xs text-primary-foreground/60">Desktop Dashboard</p>
             </div>
             {/* Quick KPI pills */}
             <div className="hidden lg:flex items-center gap-2 ml-2">
@@ -1199,27 +1204,27 @@ const DesktopDashboard = () => {
               )}
             </div>
           </div>
-            <div className="flex items-center gap-3">
-              <div className="relative w-80">
+            <div className="flex flex-wrap items-center gap-1.5 md:flex-nowrap md:gap-3">
+              <div className="relative w-full md:w-80">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-primary-foreground/60" />
                 <Input
                   value={searchQuery}
                   onChange={e => setSearchQuery(e.target.value)}
                   placeholder="Search clients, vehicles, VINs..."
-                  className="pl-9 h-9 w-80 bg-primary-foreground/15 border-primary-foreground/20 text-primary-foreground placeholder:text-primary-foreground/50 focus-visible:ring-primary-foreground/30"
+                  className="pl-9 h-9 w-full md:w-80 bg-primary-foreground/15 border-primary-foreground/20 text-primary-foreground placeholder:text-primary-foreground/50 focus-visible:ring-primary-foreground/30"
                 />
               </div>
               <Button size="sm" onClick={() => setDesktopView('addClient')}
-                className="bg-primary-foreground/20 hover:bg-primary-foreground/30 text-primary-foreground border border-primary-foreground/30">
+                className="flex-1 px-2 text-xs md:flex-none md:px-3 md:text-sm bg-primary-foreground/20 hover:bg-primary-foreground/30 text-primary-foreground border border-primary-foreground/30">
                 <UserPlus className="h-4 w-4 mr-1" /> Client
               </Button>
               <Button size="sm" onClick={() => { setAddVehicleClientId(null); setDesktopView('addVehicle'); }}
-                className="bg-primary-foreground/20 hover:bg-primary-foreground/30 text-primary-foreground border border-primary-foreground/30">
+                className="flex-1 px-2 text-xs md:flex-none md:px-3 md:text-sm bg-primary-foreground/20 hover:bg-primary-foreground/30 text-primary-foreground border border-primary-foreground/30">
                 <Plus className="h-4 w-4 mr-1" /> Vehicle
               </Button>
             <Button variant="outline" size="sm" onClick={handleReloadFromCloud} disabled={syncing || saving}
               title={isDirty ? `Reload will discard ${dirtyCount} unsaved change${dirtyCount === 1 ? '' : 's'}` : 'Pull latest from Cloud'}
-              className="border-primary-foreground/30 text-primary-foreground hover:bg-primary-foreground/10">
+              className="flex-1 px-2 text-xs md:flex-none md:px-3 md:text-sm bg-transparent border-primary-foreground/30 text-primary-foreground hover:bg-primary-foreground/10 hover:text-primary-foreground">
               <Download className={`h-4 w-4 mr-1 ${syncing ? 'animate-spin' : ''}`} />
               Reload
             </Button>
@@ -1229,9 +1234,9 @@ const DesktopDashboard = () => {
               disabled={saving || syncing || !isDirty}
               title={isDirty ? `Push ${dirtyCount} change${dirtyCount === 1 ? '' : 's'} to Cloud` : 'No unsaved changes'}
               className={
-                isDirty
+                'flex-1 px-2 text-xs md:flex-none md:px-3 md:text-sm ' + (isDirty
                   ? 'bg-amber-500 hover:bg-amber-600 text-white border border-amber-300 animate-pulse'
-                  : 'bg-primary-foreground/15 text-primary-foreground/60 border border-primary-foreground/20 cursor-not-allowed'
+                  : 'bg-primary-foreground/15 text-primary-foreground/60 border border-primary-foreground/20 cursor-not-allowed')
               }
             >
               {saving ? (
@@ -1249,7 +1254,7 @@ const DesktopDashboard = () => {
               )}
             </Button>
 
-            <div className="h-6 w-px bg-primary-foreground/20 mx-1" />
+            <div className="h-0 w-full md:h-6 md:w-px bg-primary-foreground/20 md:mx-1" />
             {[
               { view: 'clients' as const, icon: Users, label: 'Clients' },
               { view: 'schedule' as const, icon: CalendarIcon, label: 'Schedule' },
@@ -1260,7 +1265,7 @@ const DesktopDashboard = () => {
               <button
                 key={view}
                 onClick={() => setDesktopView(desktopView === view ? 'tree' : view)}
-                className={`flex flex-col items-center gap-0.5 px-3 py-1 rounded-lg transition-all text-primary-foreground ${
+                className={`flex flex-1 md:flex-none flex-col items-center gap-0.5 px-1 md:px-3 py-1 rounded-lg transition-all text-primary-foreground ${
                   desktopView === view
                     ? 'bg-white/25 ring-2 ring-white/40'
                     : 'hover:bg-primary-foreground/10 opacity-70 hover:opacity-100'
@@ -1330,11 +1335,11 @@ const DesktopDashboard = () => {
         />
       ) : (
         /* === NEW TWO-PANEL TREE VIEW === */
-        <div className="flex-1 flex overflow-hidden">
-          {/* LEFT SIDEBAR */}
-          <div className="w-[280px] shrink-0 border-r bg-card flex flex-col overflow-hidden">
+        <div ref={treeScrollRef} className="flex-1 flex flex-col overflow-y-auto md:flex-row md:overflow-hidden">
+          {/* LEFT SIDEBAR — on phones it is the full-width client list, hidden while a client is open */}
+          <div className={`${selectedClientId ? 'hidden md:flex' : 'flex'} w-full md:w-[280px] shrink-0 md:border-r bg-card flex-col md:overflow-hidden`}>
             {/* Status filter pills */}
-            <div className="p-3 space-y-1.5 border-b">
+            <div className="p-2 grid grid-cols-3 gap-1.5 md:p-3 md:block md:space-y-1.5 border-b">
               {([
                 { key: 'all' as FilterType, label: 'All', color: 'bg-muted text-foreground' },
                 { key: 'active' as FilterType, label: 'Active', color: 'bg-blue-500/15 text-blue-700 dark:text-blue-400' },
@@ -1346,7 +1351,7 @@ const DesktopDashboard = () => {
                 <button
                   key={f.key}
                   onClick={() => { setFilter(f.key); setSelectedClientId(null); }}
-                  className={`w-full flex items-center justify-between rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+                  className={`w-full flex items-center justify-between rounded-lg px-2 md:px-3 py-2 text-xs md:text-sm font-medium transition-colors ${
                     filter === f.key
                       ? `${f.color} ring-2 ring-primary/30`
                       : 'hover:bg-muted/50 text-muted-foreground'
@@ -1368,7 +1373,7 @@ const DesktopDashboard = () => {
             </div>
 
             {/* Client list */}
-            <div className="flex-1 overflow-y-auto">
+            <div className="p-2 md:p-0 md:flex-1 md:overflow-y-auto">
               {filteredTree.length === 0 && (
                 <div className="text-center py-8 text-muted-foreground text-sm">
                   No {filter === "all" ? "open tasks" : `${filter} tasks`} found.
@@ -1419,14 +1424,14 @@ const DesktopDashboard = () => {
           </div>
 
           {/* RIGHT CONTENT PANEL */}
-          <div className="flex-1 overflow-y-auto p-6 space-y-4">
+          <div className="shrink-0 p-3 space-y-4 md:shrink md:flex-1 md:overflow-y-auto md:p-6">
             {!selectedClientId ? (
               /* Overview — no client selected */
               <div>
-                <h2 className="text-lg font-bold mb-4 text-muted-foreground">
+                <h2 className="hidden md:block text-lg font-bold mb-4 text-muted-foreground">
                   {filter === 'all' ? 'All Clients' : `${filter.charAt(0).toUpperCase() + filter.slice(1)} Tasks`} — Select a client from the left
                 </h2>
-                <div className="grid grid-cols-2 xl:grid-cols-3 gap-3">
+                <div className="hidden md:grid grid-cols-2 xl:grid-cols-3 gap-3">
                   {filteredTree.map(({ client, vehicles: clientVehicles, historyTasks }) => {
                     const moneyTasks = [...clientVehicles.flatMap(v => v.tasks), ...historyTasks];
                     const clientRevenue = moneyTasks.reduce((sum, t) => sum + getTaskCost(t), 0);
@@ -1474,8 +1479,8 @@ const DesktopDashboard = () => {
                 </div>
 
                 {/* Money Over Time Chart in overview */}
-                <div className="mt-6 rounded-xl border-2 bg-card p-4">
-                  <div className="flex items-center justify-between mb-4">
+                <div className="md:mt-6 rounded-xl border-2 bg-card p-3 md:p-4">
+                  <div className="flex items-center justify-between gap-2 flex-wrap mb-4">
                     <h3 className="text-lg font-bold flex items-center gap-2">
                       {drillMonth ? (
                         <>
@@ -1612,16 +1617,19 @@ const DesktopDashboard = () => {
 
                 return (
                   <div className="space-y-4">
+                    <Button variant="outline" className="md:hidden w-full justify-start border-2 font-bold" onClick={() => setSelectedClientId(null)}>
+                      <ArrowLeft className="h-4 w-4 mr-2" /> Back to Clients
+                    </Button>
                     {/* Client header card */}
                     <div className={`rounded-xl border-2 overflow-hidden ${clientColor.border}`}>
-                      <div className={`${clientColor.gradient} px-5 py-4`}>
+                      <div className={`${clientColor.gradient} px-3 md:px-5 py-4`}>
                         {/* Name + labeled action buttons */}
                         <div className="flex items-start justify-between gap-4 flex-wrap">
                           <div className="min-w-0">
                             <h2 className="text-xl font-bold">{client.name}</h2>
                             {client.companyName && <p className="text-sm text-muted-foreground font-medium">{client.companyName}</p>}
                           </div>
-                          <div className="flex items-center gap-2 flex-wrap shrink-0">
+                          <div className="flex items-center gap-2 flex-wrap w-full md:w-auto md:shrink-0">
                             <Button size="sm" variant="outline" className="h-8 gap-1" onClick={() => startEditClient(client)}>
                               <Pencil className="h-3.5 w-3.5" /> Edit
                             </Button>
@@ -1834,7 +1842,7 @@ const DesktopDashboard = () => {
                         <div key={vehicle.id} className={`rounded-xl border-2 overflow-hidden ${vColor.border}`}>
                           {/* Vehicle header */}
                           <div
-                            className={`${vColor.card} px-4 py-3 cursor-pointer flex items-center justify-between`}
+                            className={`${vColor.card} px-3 md:px-4 py-3 cursor-pointer flex flex-wrap md:flex-nowrap items-center justify-between gap-2`}
                             onClick={() => toggleVehicle(vehicle.id)}
                           >
                             <div className="flex items-center gap-3 flex-wrap">
@@ -1956,7 +1964,7 @@ const DesktopDashboard = () => {
 
                           {/* Tasks table within vehicle */}
                           {isVExpanded && (
-                            <div className="p-3 space-y-2">
+                            <div className="p-2 md:p-3 space-y-2">
                               {vehicleTasks.length === 0 && (
                                 <div className="text-sm text-muted-foreground py-3 text-center">No tasks.</div>
                               )}
@@ -1975,7 +1983,7 @@ const DesktopDashboard = () => {
                                 return (
                                   <div key={task.id} className={`rounded-lg border p-3 ${sessionColor.session}`}>
                                     {/* Task header row */}
-                                    <div className="flex items-center justify-between mb-1">
+                                    <div className="flex flex-wrap md:flex-nowrap items-center justify-between gap-2 mb-1">
                                       <div className="flex items-center gap-2 flex-wrap">
                                         <span className="font-bold text-sm">Task {tIdx + 1}</span>
                                         <span className="text-xs text-muted-foreground">
@@ -2020,7 +2028,7 @@ const DesktopDashboard = () => {
                                           </Badge>
                                         )}
                                       </div>
-                                      <div className="flex items-center gap-1">
+                                      <div className="flex flex-wrap md:flex-nowrap items-center gap-1">
                                         {/* Timer controls — same as the mobile card */}
                                         {['pending', 'in-progress', 'paused'].includes(task.status) && (
                                           <div className="flex items-center gap-1.5 mr-2">

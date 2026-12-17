@@ -111,7 +111,6 @@ export const readVinWithTesseract = async ({
       if (!merged.some(x => x.vin === c.vin)) merged.push(c);
     }
     const validVin =
-      merged.find(c => c.checksum)?.vin ??
       merged.find(c => c.valid)?.vin ??
       null;
     if (debug) {

@@ -3,7 +3,6 @@ import React, { useRef, useState, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { X, Bug, Copy, Flashlight, Sun, ZoomIn, ZoomOut } from 'lucide-react';
-import { validateVinStrict } from '@/lib/vinDecoder';
 import { createVinConsensus } from '@/lib/vinConsensus';
 import { readVinWithClaude, type OcrResult as ClaudeOcrResult } from '@/lib/claudeVinOcr';
 import { readVinWithTesseract, type OcrResult as TesseractOcrResult } from '@/lib/tesseractVinOcr';
@@ -33,6 +32,7 @@ const VinScanner: React.FC<VinScannerProps> = ({
   const containerRef = useRef<HTMLDivElement>(null);
   const guideRef = useRef<HTMLDivElement>(null);
   const scanningRef = useRef(false);
+  const manualConsensusRef = useRef(createVinConsensus());
   const [isScanning, setIsScanning] = useState(false);
   const [stream, setStream] = useState<MediaStream | null>(null);
   const [isFrameReady, setIsFrameReady] = useState(false);
@@ -362,7 +362,7 @@ const VinScanner: React.FC<VinScannerProps> = ({
   };
 
   // Capture the whole visible camera picture (what the user sees, object-cover),
-  // in color, scaled down to max 1600px on the long side. Returns JPEG base64.
+  // in color, scaled down to max 1024px on the long side. Returns JPEG base64.
   const captureFullView = (video: HTMLVideoElement, canvas: HTMLCanvasElement, context: CanvasRenderingContext2D) => {
     const vsw = video.videoWidth;
     const vsh = video.videoHeight;
@@ -375,16 +375,17 @@ const VinScanner: React.FC<VinScannerProps> = ({
       sw = Math.min(vsw - sx, containerRect.width / scale);
       sh = Math.min(vsh - sy, containerRect.height / scale);
     }
-    const MAX_SIDE = 1600;
+    const MAX_SIDE = 1024;
     const out = Math.min(1, MAX_SIDE / Math.max(sw, sh));
     canvas.width = Math.round(sw * out);
     canvas.height = Math.round(sh * out);
     context.drawImage(video, Math.round(sx), Math.round(sy), Math.round(sw), Math.round(sh), 0, 0, canvas.width, canvas.height);
-    return canvas.toDataURL('image/jpeg', 0.9).split(',')[1];
+    return canvas.toDataURL('image/jpeg', 0.75).split(',')[1];
   };
 
   // Capture single frame for manual mode
-  const captureSingleFrame = async (provider?: OcrProvider) => {
+  const captureSingleFrame = async (provider?: OcrProvider, confirming = false) => {
+    if (!confirming) manualConsensusRef.current = createVinConsensus();
     const video = videoRef.current;
     const canvas = canvasRef.current;
     if (!video || !canvas) return;
@@ -480,7 +481,7 @@ const VinScanner: React.FC<VinScannerProps> = ({
     }
 
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 10000);
+    const timeoutId = (providerToUse === 'tesseract' ? setTimeout(() => controller.abort(), 10000) : undefined);
 
     try {
       let result: string | null | OcrResult = null;
@@ -494,31 +495,27 @@ const VinScanner: React.FC<VinScannerProps> = ({
       if (result && typeof result === 'object') {
         setLastOcrResult(result);
         
-        if (result.vin) {
+        const accepted = manualConsensusRef.current.push(result.vin);
+        if (result.vin && !accepted && !confirming) {
+          await captureSingleFrame(providerToUse, true);
+          return;
+        }
+        if (accepted) {
           toast({
             title: 'VIN detected',
-            description: result.vin,
+            description: accepted,
           });
-          uploadScanFrame(base64, providerToUse, result, true, result.vin).catch(() => {});
-          onVinDetected(result.vin);
+          uploadScanFrame(base64, providerToUse, result, true, accepted).catch(() => {});
+          onVinDetected(accepted);
           stopCamera();
         } else {
           // Upload failed frame to cloud for improvement
           uploadScanFrame(base64, providerToUse, result, false).catch(() => {});
           
-          const failedChecksum = result.candidates.find(c => c.valid && !c.checksum);
-          if (failedChecksum) {
-            toast({
-              title: 'Possible VIN found but checksum failed',
-              description: 'Photo saved for improvement. Adjust framing and try again.',
-              variant: 'destructive'
-            });
-          } else {
-            toast({
-              title: 'No valid VIN detected',
-              description: 'Photo saved for improvement. Try adjusting the frame or lighting.',
-            });
-          }
+          toast({
+            title: result.vin ? 'Readings did not match' : 'No valid VIN detected',
+            description: 'Keep the VIN sharp and avoid glare, then try again.',
+          });
         }
       }
     } catch (error) {
@@ -664,9 +661,9 @@ const VinScanner: React.FC<VinScannerProps> = ({
           base64 = dataUrl.replace(/^data:image\/[a-z]+;base64,/, '');
         }
 
-        // Call selected OCR provider with timeout
+        // Only the offline reader uses a local timeout; let AI requests finish.
         const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 10000);
+        const timeoutId = ocrProvider === 'tesseract' ? setTimeout(() => controller.abort(), 10000) : undefined;
 
         let vin: string | null = null;
         try {
@@ -680,12 +677,9 @@ const VinScanner: React.FC<VinScannerProps> = ({
           clearTimeout(timeoutId);
         }
 
-        // The offline reader is only trusted with a correct check digit. The AI
-        // reader is also trusted when two frames in a row agree, because cars
-        // built outside North America have no check digit.
-        const accepted = ocrProvider === 'claude'
-          ? consensus.push(vin)
-          : (vin && validateVinStrict(vin) ? vin : null);
+        if (!scanningRef.current) return;
+        // Every vehicle and both readers require two exactly matching frames.
+        const accepted = consensus.push(vin);
         if (accepted) {
           dlog('[VIN Scan] Valid VIN detected:', accepted);
           onVinDetected(accepted);
@@ -706,10 +700,16 @@ const VinScanner: React.FC<VinScannerProps> = ({
         }
 
         // Short pause before the next capture
-        await new Promise(resolve => setTimeout(resolve, ocrProvider === 'claude' ? 400 : 1000));
+        await new Promise(resolve => setTimeout(resolve, ocrProvider === 'claude' ? 100 : 1000));
 
       } catch (error) {
         console.error('OCR error:', error);
+        consensus.push(null);
+        if (ocrProvider === 'claude') {
+          scanningRef.current = false;
+          toast({ title: 'VIN reader unavailable', description: 'Please close the scanner and try again later.', variant: 'destructive' });
+          break;
+        }
         await new Promise(resolve => setTimeout(resolve, 1000));
       }
     }

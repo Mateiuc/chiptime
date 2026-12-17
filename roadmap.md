@@ -9,3 +9,8 @@
 - [x] Schedule list default order: date, client, car, work to be done, notes
 - [x] Start job creates the client/vehicle records on demand
 - [x] XML backup: scheduled jobs are not part of the XML backup format, nothing to add
+
+## Faster VIN scanning
+- [x] Require two exact readings on all scan paths
+- [x] Reduce image transfer and Claude response time
+- [x] Deploy and verify the reader and regression tests

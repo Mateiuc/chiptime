@@ -650,7 +650,8 @@ const DesktopDashboard = () => {
           vehicleId: vehicle.id,
           customerName: clientName,
           carVin: vehicle.vin,
-          status: s.paid ? 'paid' : 'completed',
+          // Only owners and admins record payments: a worker's import keeps paid rows as completed.
+          status: s.paid && mayMarkPaid ? 'paid' : 'completed',
           totalTime: s.relDurationSeconds,
           needsFollowUp: false,
           createdAt: s.date,

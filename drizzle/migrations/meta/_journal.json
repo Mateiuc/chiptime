@@ -15,6 +15,13 @@
       "when": 1797667837146,
       "tag": "0001_tighten_team_access_paid_and_portal_pin",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797668395655,
+      "tag": "0002_paid_rule_on_first_save",
+      "breakpoints": true
     }
   ]
 }

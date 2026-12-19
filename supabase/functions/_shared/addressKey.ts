@@ -5,6 +5,9 @@
 export function addressKey(ip: string): string {
   const v = ip.trim().toLowerCase();
   if (!v.includes(':')) return v;
+  // IPv4 written in IPv6 form (::ffff:1.2.3.4) is that IPv4 address.
+  const mapped = v.match(/^(?:0*:)*:?ffff:(\d+\.\d+\.\d+\.\d+)$/);
+  if (mapped) return mapped[1];
   const [head, tail] = v.split('::');
   const h = head ? head.split(':') : [];
   const t = tail ? tail.split(':') : [];

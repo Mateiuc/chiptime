@@ -1,3 +1,4 @@
+import { useCanMarkPaid } from '@/lib/permissions';
 import { dlog } from '@/lib/devLog';
 import { useState, useEffect, useRef } from 'react';
 import { Settings as SettingsIcon, Plus, ChevronDown, ChevronUp } from 'lucide-react';
@@ -31,6 +32,7 @@ import { buildPauseUpdatesForRunningTasks, buildSingleRunnerHealUpdates } from '
 
 
 const Index = () => {
+  const mayMarkPaid = useCanMarkPaid();
   const clientsHook = useClients();
   const vehiclesHook = useVehicles();
   const tasksHook = useTasks();
@@ -468,6 +470,10 @@ const Index = () => {
   };
 
   const handleMarkPaid = (taskId: string) => {
+    if (!mayMarkPaid) {
+      toast({ title: 'Only an owner or admin can mark a job as paid', variant: 'destructive' });
+      return;
+    }
     const task = tasks.find(t => t.id === taskId);
     const client = task ? clients.find(c => c.id === task.clientId) || null : null;
     const clientTasks = task ? tasks.filter(t => t.clientId === task.clientId) : [];

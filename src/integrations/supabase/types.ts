@@ -106,6 +106,36 @@ export type Database = {
         }
         Relationships: []
       }
+      portal_pin_failures: {
+        Row: {
+          id: number
+          ip: string
+          portal_id: string
+          tried_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          id?: never
+          ip: string
+          portal_id: string
+          tried_at?: string
+        }
+        Update: {
+          id?: never
+          ip?: string
+          portal_id?: string
+          tried_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "portal_pin_failures_portal_id_fkey"
+            columns: ["portal_id"]
+            isOneToOne: false
+            referencedRelation: "client_portals"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       profiles: {
         Row: {
           created_at: string
@@ -276,6 +306,18 @@ export type Database = {
       is_workspace_member: {
         Args: { _user_id: string; _workspace_id: string }
         Returns: boolean
+      }
+      portal_pin_attempt: {
+        Args: { _consume: boolean; _ip: string; _portal_id: string }
+        Returns: {
+          allowed: boolean
+          attempts_remaining: number
+          locked_until: string
+        }[]
+      }
+      portal_pin_clear: {
+        Args: { _ip: string; _portal_id: string }
+        Returns: undefined
       }
       redeem_workspace_invite: { Args: { _code: string }; Returns: string }
       remove_workspace_member: {

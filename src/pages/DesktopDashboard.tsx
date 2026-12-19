@@ -1,3 +1,4 @@
+import { useCanMarkPaid } from '@/lib/permissions';
 import { useState, useMemo, useEffect, useRef } from 'react';
 import { Settings as SettingsIcon, Search, Upload, Download, Pencil, Trash2, Receipt, DollarSign, ChevronDown, ChevronRight, ImageOff, Car, Mail, Phone, CreditCard, ArrowRightLeft, TrendingUp, Plus, FileText, ExternalLink, Save, X, UserPlus, ArrowUp, ArrowDown, BarChart3, Printer, KeyRound, Link2, Eye, Users, FileUp, Square, Play, Pause, ArrowLeft } from 'lucide-react';
 import { CompleteWorkDialog } from '@/components/CompleteWorkDialog';
@@ -102,6 +103,7 @@ const DesktopDashboard = () => {
 
   const { user } = useAuth();
   const currentUserId = user?.id;
+  const mayMarkPaid = useCanMarkPaid();
   const { getWorker, allWorkers } = useWorkers();
 
   const { syncing, lastSyncAt, refresh } = useCloudSync({
@@ -819,6 +821,10 @@ const DesktopDashboard = () => {
   };
 
   const handleMarkPaid = (taskId: string) => {
+    if (!mayMarkPaid) {
+      toast({ title: 'Only an owner or admin can mark a job as paid', variant: 'destructive' });
+      return;
+    }
     const task = tasks.find(t => t.id === taskId);
     const client = task ? clients.find(c => c.id === task.clientId) || null : null;
     const clientTasks = task ? tasks.filter(t => t.clientId === task.clientId) : [];
@@ -2096,9 +2102,9 @@ const DesktopDashboard = () => {
                                             <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => handlePreviewBill(task)} title="Re-generate Bill">
                                               <FileText className="h-3.5 w-3.5 mr-1" />Bill
                                             </Button>
-                                            <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleMarkPaid(task.id)} title="Mark Paid">
+                                            {mayMarkPaid && <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleMarkPaid(task.id)} title="Mark Paid">
                                               <DollarSign className="h-3.5 w-3.5" />
-                                            </Button>
+                                            </Button>}
                                           </>
                                         )}
                                         {task.status === 'paid' && (

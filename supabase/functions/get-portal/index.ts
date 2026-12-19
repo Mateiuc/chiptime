@@ -1,6 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { corsHeaders, handlePreflight } from '../_shared/cors.ts'
-import { checkRateLimit } from '../_shared/ratelimit.ts'
+import { checkRateLimit, extractIp } from '../_shared/ratelimit.ts'
 import { checkPortalLinkToken } from '../_shared/portalLink.ts'
 import {
   PORTAL_LINK_SECONDS,
@@ -25,9 +25,8 @@ Deno.serve(async (req) => {
   const pre = handlePreflight(req)
   if (pre) return pre
 
-  // Per-IP throttle runs BEFORE auth/PIN checks so an attacker can't
-  // exhaust the bucket without revealing per-PIN bits. Per-portal lockout
-  // (failed_attempts) below is the inner ring.
+  // Per-IP throttle runs BEFORE auth/PIN checks. Wrong PIN tries are counted
+  // per address below (portal_pin_attempt) as the inner ring.
   const rl = await checkRateLimit(req, 'get-portal', { windowSec: 60, maxRequests: 30 })
   if (rl) return rl
 
@@ -75,33 +74,56 @@ Deno.serve(async (req) => {
       })
     }
 
-    const openedByShop = await checkPortalLinkToken(linkToken, data.id)
+    // A shop link only counts while the person it was made for is still in
+    // the portal's workspace: removing a worker ends their links right away.
+    let openedByShop = false
+    const linkUserId = await checkPortalLinkToken(
+      linkToken, data.id, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
+    )
+    if (linkUserId && data.workspace_id) {
+      const { data: member, error: memberErr } = await supabase
+        .from('workspace_members').select('user_id')
+        .eq('workspace_id', data.workspace_id).eq('user_id', linkUserId).maybeSingle()
+      if (memberErr) console.error('Portal link member check error:', memberErr)
+      openedByShop = !!member
+    }
 
     // If portal has an access code, validate it server-side
     if (data.access_code && !openedByShop) {
+      // Wrong tries are counted per network address, so one person entering
+      // wrong codes cannot lock the customer out of their own page.
+      const ip = extractIp(req)
+
       // No code provided — return metadata only (requiresCode flag).
       // Surface lock state so the client can disable input early.
       if (!code) {
-        const lockedUntilMs = data.locked_until ? new Date(data.locked_until).getTime() : 0
-        const isLocked = lockedUntilMs > Date.now()
+        const state = await pinAttempt(supabase, data.id, ip, false)
+        const isLocked = !!state && !state.allowed && !!state.lockedUntil
         return new Response(JSON.stringify({
           requiresCode: true,
           clientName: data.client_name,
           locked: isLocked,
-          lockedUntil: isLocked ? new Date(lockedUntilMs).toISOString() : null,
+          lockedUntil: isLocked ? state!.lockedUntil : null,
         }), {
           headers: { ...cors, 'Content-Type': 'application/json' },
         })
       }
 
-      // Enforce lockout before checking the code at all.
-      const lockedUntilMs = data.locked_until ? new Date(data.locked_until).getTime() : 0
-      if (lockedUntilMs > Date.now()) {
-        const retryAfterSeconds = Math.ceil((lockedUntilMs - Date.now()) / 1000)
+      // Count the try before looking at the code (so parallel requests cannot
+      // get extra guesses); a correct code removes it again below.
+      const attempt = await pinAttempt(supabase, data.id, ip, true)
+      if (!attempt) {
+        return new Response(JSON.stringify({ error: 'Could not check the code. Try again.' }), {
+          status: 500,
+          headers: { ...cors, 'Content-Type': 'application/json' },
+        })
+      }
+      const tooMany = (lockedUntil: string) => {
+        const retryAfterSeconds = Math.max(1, Math.ceil((new Date(lockedUntil).getTime() - Date.now()) / 1000))
         return new Response(JSON.stringify({
           error: 'Too many attempts. Try again later.',
           locked: true,
-          lockedUntil: new Date(lockedUntilMs).toISOString(),
+          lockedUntil,
           retryAfterSeconds,
         }), {
           status: 429,
@@ -112,69 +134,24 @@ Deno.serve(async (req) => {
           },
         })
       }
+      if (!attempt.allowed) {
+        return tooMany(attempt.lockedUntil || new Date(Date.now() + 60 * 60 * 1000).toISOString())
+      }
 
-      // Code provided but incorrect — track failures in a 30-min window.
       if (!constantTimeEqual(code, data.access_code)) {
-        const WINDOW_MS = 30 * 60 * 1000
-        const LOCK_MS = 60 * 60 * 1000
-        const MAX_ATTEMPTS = 3
-
-        const firstFailedMs = data.first_failed_at ? new Date(data.first_failed_at).getTime() : 0
-        const windowActive = firstFailedMs > 0 && (Date.now() - firstFailedMs) < WINDOW_MS
-        const newCount = windowActive ? (data.failed_attempts || 0) + 1 : 1
-        const newFirstFailed = windowActive ? data.first_failed_at : new Date().toISOString()
-
-        if (newCount >= MAX_ATTEMPTS) {
-          const newLockedUntil = new Date(Date.now() + LOCK_MS).toISOString()
-          await supabase
-            .from('client_portals')
-            .update({
-              failed_attempts: newCount,
-              first_failed_at: newFirstFailed,
-              locked_until: newLockedUntil,
-            })
-            .eq('id', id)
-          const retryAfterSeconds = Math.ceil(LOCK_MS / 1000)
-          return new Response(JSON.stringify({
-            error: 'Too many attempts. Try again later.',
-            locked: true,
-            lockedUntil: newLockedUntil,
-            retryAfterSeconds,
-          }), {
-            status: 429,
-            headers: {
-              ...cors,
-              'Content-Type': 'application/json',
-              'Retry-After': String(retryAfterSeconds),
-            },
-          })
-        }
-
-        await supabase
-          .from('client_portals')
-          .update({
-            failed_attempts: newCount,
-            first_failed_at: newFirstFailed,
-            locked_until: null,
-          })
-          .eq('id', id)
-
+        if (attempt.lockedUntil) return tooMany(attempt.lockedUntil)
         return new Response(JSON.stringify({
           error: 'Invalid access code',
-          attemptsRemaining: MAX_ATTEMPTS - newCount,
+          attemptsRemaining: attempt.attemptsRemaining,
         }), {
           status: 403,
           headers: { ...cors, 'Content-Type': 'application/json' },
         })
       }
 
-      // Code matched — clear failure state.
-      if (data.failed_attempts || data.first_failed_at || data.locked_until) {
-        await supabase
-          .from('client_portals')
-          .update({ failed_attempts: 0, first_failed_at: null, locked_until: null })
-          .eq('id', id)
-      }
+      // Code matched — forget this address's wrong tries.
+      const { error: clearErr } = await supabase.rpc('portal_pin_clear', { _portal_id: data.id, _ip: ip })
+      if (clearErr) console.error('Portal PIN clear error:', clearErr)
     }
 
     // Code valid or no code required — return data (never expose accessCode).
@@ -200,6 +177,27 @@ Deno.serve(async (req) => {
     })
   }
 })
+
+// Asks the database whether this address may try a PIN on this portal.
+// With consume=true the try is counted. Returns null when the check failed.
+async function pinAttempt(
+  supabase: any, portalId: string, ip: string, consume: boolean,
+): Promise<{ allowed: boolean; attemptsRemaining: number; lockedUntil: string | null } | null> {
+  const { data, error } = await supabase.rpc('portal_pin_attempt', {
+    _portal_id: portalId, _ip: ip, _consume: consume,
+  })
+  if (error) {
+    console.error('Portal PIN attempt check error:', error)
+    return null
+  }
+  const row = Array.isArray(data) ? data[0] : data
+  if (!row) return null
+  return {
+    allowed: row.allowed === true,
+    attemptsRemaining: Number(row.attempts_remaining) || 0,
+    lockedUntil: row.locked_until ? new Date(row.locked_until).toISOString() : null,
+  }
+}
 
 // Task (and vehicle) ids of the workspace, used to accept old files stored
 // as `taskId/photo.jpg` or `taskId/report.pdf`.

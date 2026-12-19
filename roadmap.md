@@ -14,3 +14,10 @@
 - [x] Require two exact readings on all scan paths
 - [x] Reduce image transfer and Claude response time
 - [x] Deploy and verify the reader and regression tests
+
+## Security findings (Dec 19)
+- [x] Owner invites only by the owner
+- [x] Shop links to client pages: 15 minutes, end when the worker is removed
+- [x] Team membership checks: signed-in and about yourself only
+- [x] Paid only by owners and admins (screens and saved data)
+- [x] Wrong client-page PIN tries counted per visitor address

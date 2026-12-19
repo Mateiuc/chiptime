@@ -951,14 +951,42 @@ export async function regeneratePortalPin(
 /**
  * Ask the server for a NEW random portal link (only for people signed in to the
  * portal's workspace). Each call gives a different link; it lets the shop open
- * the portal without the PIN for 1 hour. Replaces the old `&preview=1`.
+ * the portal without the PIN for 15 minutes, and only while that person is
+ * still in the workspace. Replaces the old `&preview=1`.
  */
-export async function getShopPortalUrl(portalId: string): Promise<string> {
+export async function getShopPortalToken(portalId: string): Promise<string> {
   const { data, error } = await supabase.functions.invoke('portal-open-link', {
     body: { portalId },
   });
   if (error || !data?.token) throw new Error(error?.message || 'Could not open portal');
-  return `${PORTAL_BASE_URL}/client-view?id=${encodeURIComponent(portalId)}&t=${encodeURIComponent(data.token)}`;
+  return data.token as string;
+}
+
+export async function getShopPortalUrl(portalId: string): Promise<string> {
+  const token = await getShopPortalToken(portalId);
+  return `${PORTAL_BASE_URL}/client-view?id=${encodeURIComponent(portalId)}&t=${encodeURIComponent(token)}`;
+}
+
+/**
+ * Load a portal the shop opened with a link. When the 15-minute link has run
+ * out and this browser is signed in to the app, a new link is requested, so
+ * the shop's open page keeps working; a removed worker gets the PIN screen.
+ */
+export async function checkShopPortalAccess(
+  portalId: string,
+  linkToken: string | null,
+): Promise<{ result: Awaited<ReturnType<typeof checkPortalAccess>>; linkToken: string | null }> {
+  let result = await checkPortalAccess(portalId, linkToken);
+  if (!result.requiresCode || !linkToken) return { result, linkToken };
+  try {
+    const { data: sessionData } = await supabase.auth.getSession();
+    if (!sessionData?.session) return { result, linkToken };
+    const fresh = await getShopPortalToken(portalId);
+    result = await checkPortalAccess(portalId, fresh);
+    return { result, linkToken: fresh };
+  } catch {
+    return { result, linkToken };
+  }
 }
 
 /**

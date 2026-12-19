@@ -22,6 +22,15 @@ export const useIsAdmin = (): boolean => {
   return workspace?.role === 'owner' || workspace?.role === 'admin';
 };
 
+/** Only owners and admins record a payment (the database enforces the same rule). */
+export const canMarkPaid = (role: string | null | undefined): boolean =>
+  role === 'owner' || role === 'admin';
+
+export const useCanMarkPaid = (): boolean => {
+  const { workspace } = useAuth();
+  return canMarkPaid(workspace?.role);
+};
+
 export const useCurrentUserId = (): string | undefined => {
   const { user } = useAuth();
   return user?.id;

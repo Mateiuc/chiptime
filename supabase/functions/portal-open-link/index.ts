@@ -34,7 +34,9 @@ Deno.serve(async (req) => {
       .eq('workspace_id', portal.workspace_id).eq('user_id', userData.user.id).maybeSingle()
     if (!member) return json({ error: 'Forbidden' }, 403)
 
-    return json(await makePortalLinkToken(portal.id))
+    return json(await makePortalLinkToken(
+      portal.id, userData.user.id, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
+    ))
   } catch (e) {
     console.error('portal-open-link error:', e)
     return json({ error: 'Internal server error' }, 500)

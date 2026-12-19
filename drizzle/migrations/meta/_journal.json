@@ -8,6 +8,13 @@
       "when": 1797666080732,
       "tag": "0000_protect_admin_billing_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797667837146,
+      "tag": "0001_tighten_team_access_paid_and_portal_pin",
+      "breakpoints": true
     }
   ]
 }

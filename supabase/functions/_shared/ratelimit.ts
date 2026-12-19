@@ -11,6 +11,9 @@
 
 import { createClient, SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { corsHeaders } from './cors.ts';
+import { extractIp } from './addressKey.ts';
+
+export { extractIp };
 
 export interface RateLimitOpts {
   windowSec: number;
@@ -26,17 +29,6 @@ function getAdmin(): SupabaseClient {
     { auth: { persistSession: false } }
   );
   return cachedClient;
-}
-
-function extractIp(req: Request): string {
-  const cf = req.headers.get('cf-connecting-ip');
-  if (cf) return cf.trim();
-  const xff = req.headers.get('x-forwarded-for');
-  if (xff) {
-    const first = xff.split(',')[0]?.trim();
-    if (first) return first;
-  }
-  return 'unknown';
 }
 
 /**

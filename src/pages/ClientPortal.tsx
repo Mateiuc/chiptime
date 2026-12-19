@@ -1,11 +1,11 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { InputOTP, InputOTPGroup, InputOTPSlot } from '@/components/ui/input-otp';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ClientCostBreakdown } from '@/components/ClientCostBreakdown';
-import { ClientCostSummary, decodeClientData, checkPortalAccess, fetchPortalWithCode } from '@/lib/clientPortalUtils';
+import { ClientCostSummary, decodeClientData, checkShopPortalAccess, fetchPortalWithCode } from '@/lib/clientPortalUtils';
 import { Lock, Wrench, Shield, Clock } from 'lucide-react';
 
 /** Tick interval for the PIN-lockout countdown (1s). */
@@ -68,6 +68,8 @@ const ClientPortal = () => {
 
   // Random open link from the shop app (replaces old ?preview=1).
   const linkToken = searchParams.get('t');
+  // The newest shop link for this page (renewed while the shop stays signed in).
+  const shopLink = useRef<string | null>(linkToken);
 
   const [pin, setPin] = useState('');
   const [error, setError] = useState('');
@@ -95,7 +97,9 @@ const ClientPortal = () => {
     const load = async () => {
       try {
         if (cloudPortalId) {
-          const result = await checkPortalAccess(cloudPortalId, linkToken);
+          const opened = await checkShopPortalAccess(cloudPortalId, shopLink.current);
+          shopLink.current = opened.linkToken;
+          const result = opened.result;
           if (result.requiresCode) {
             setRequiresCode(true);
             if (result.locked && result.lockedUntil) {
@@ -150,8 +154,17 @@ const ClientPortal = () => {
       busy = true;
       try {
         if (!requiresCode) {
-          const result = await checkPortalAccess(cloudPortalId, linkToken);
-          if (result.data) setCostSummary(result.data);
+          const opened = await checkShopPortalAccess(cloudPortalId, shopLink.current);
+          shopLink.current = opened.linkToken;
+          const result = opened.result;
+          if (result.data) {
+            setCostSummary(result.data);
+          } else if (result.requiresCode) {
+            // The shop link ran out, or its owner left the team: ask for the PIN.
+            setCostSummary(null);
+            setVerified(false);
+            setRequiresCode(true);
+          }
         } else if (pin.length === 4) {
           const result = await fetchPortalWithCode(cloudPortalId, pin);
           setCostSummary(result.data);

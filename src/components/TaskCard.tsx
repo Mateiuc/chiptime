@@ -37,6 +37,7 @@ import { Share } from '@capacitor/share';
 import { Filesystem, Directory } from '@capacitor/filesystem';
 import { ShareBillDialog } from './ShareBillDialog';
 import { useNavigate } from 'react-router-dom';
+import { useCanMarkPaid } from '@/lib/permissions';
 interface TaskCardProps {
   task: Task;
   client: Client | undefined;
@@ -103,6 +104,7 @@ export const TaskCard = ({
   } | null>(null);
   const isActive = ['pending', 'in-progress', 'paused'].includes(task.status);
   const isCompleted = ['completed', 'billed', 'paid'].includes(task.status);
+  const mayMarkPaid = useCanMarkPaid();
 
   // Live timer for active tasks
   useEffect(() => {
@@ -884,10 +886,10 @@ export const TaskCard = ({
                       <FileText className="h-4 w-4 mr-2" />
                       Bill
                     </DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => onMarkPaid(task.id)}>
+                    {mayMarkPaid && <DropdownMenuItem onClick={() => onMarkPaid(task.id)}>
                       <CheckCircle2 className="h-4 w-4 mr-2" />
                       Paid
-                    </DropdownMenuItem>
+                    </DropdownMenuItem>}
                     <DropdownMenuItem 
                       onClick={() => setShowDeleteDialog(true)}
                       className="text-destructive"

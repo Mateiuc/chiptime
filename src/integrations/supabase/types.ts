@@ -87,6 +87,25 @@ export type Database = {
           },
         ]
       }
+      invite_redeem_failures: {
+        Row: {
+          id: number
+          tried_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          id?: never
+          tried_at?: string
+          user_id: string
+        }
+        Update: {
+          id?: never
+          tried_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       profiles: {
         Row: {
           created_at: string
@@ -242,10 +261,6 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      claim_unclaimed_workspace: {
-        Args: Record<PropertyKey, never>
-        Returns: string
-      }
       consume_rate_limit: {
         Args: { _ip: string; _key: string; _max: number; _window_sec: number }
         Returns: {
@@ -263,6 +278,10 @@ export type Database = {
         Returns: boolean
       }
       redeem_workspace_invite: { Args: { _code: string }; Returns: string }
+      remove_workspace_member: {
+        Args: { _user_id: string; _workspace_id: string }
+        Returns: undefined
+      }
       shares_workspace: { Args: { _a: string; _b: string }; Returns: boolean }
       user_primary_workspace: { Args: { _user_id: string }; Returns: string }
     }

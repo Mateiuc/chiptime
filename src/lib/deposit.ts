@@ -81,6 +81,14 @@ export function applyDepositOnPaid(
   return { vehicle: round2(vDraw), client: round2(cDraw), at: new Date() };
 }
 
+/**
+ * Money group of a task: an unpaid History job (Import XLS) is owed like
+ * Billed work, whatever its stored status. Display/money only; the job's
+ * status is never changed.
+ */
+export const isBilledMoney = (t: Task): boolean => t.status === 'billed' || (!!t.isHistory && t.status !== 'paid');
+export const isCompletedMoney = (t: Task): boolean => t.status === 'completed' && !t.isHistory;
+
 export interface DepositSplitInput {
   /** Deposit left on this car (after paid jobs drew from it). */
   left: number;
@@ -152,9 +160,9 @@ export function computeOpenBalance(
     return {
       id: v.id,
       left: remainingVehicleDeposit(v, tasks),
-      billed: sum(vTasks.filter(t => t.status === 'billed')),
-      completed: sum(vTasks.filter(t => t.status === 'completed')),
-      inProgress: sum(vTasks.filter(isActive)),
+      billed: sum(vTasks.filter(isBilledMoney)),
+      completed: sum(vTasks.filter(isCompletedMoney)),
+      inProgress: sum(vTasks.filter(t => !t.isHistory && isActive(t))),
     };
   });
   const split = splitDepositLeft(cars, remainingClientDeposit(client, tasks));
@@ -184,11 +192,13 @@ export function depositForTask(
   client: Client | null | undefined,
   costOf: (t: Task) => number
 ): number {
-  if (task.status !== 'billed' && task.status !== 'completed') return 0;
+  if (!isBilledMoney(task) && !isCompletedMoney(task)) return 0;
   const byAge = (a: Task, b: Task) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+  const rank = (t: Task) => (t.status === 'billed' ? 0 : isBilledMoney(t) ? 1 : 2);
   const open = tasks
-    .filter(t => (client ? t.clientId === client.id : t.vehicleId === task.vehicleId) && (t.status === 'billed' || t.status === 'completed'))
-    .sort((a, b) => (a.status === b.status ? byAge(a, b) : a.status === 'billed' ? -1 : 1));
+    .filter(t => (client ? t.clientId === client.id : t.vehicleId === task.vehicleId) && (isBilledMoney(t) || isCompletedMoney(t)))
+    // Billed first, then unpaid History, then Completed; oldest first within each.
+    .sort((a, b) => (rank(a) - rank(b)) || byAge(a, b));
   const owed = new Map(open.map(t => [t.id, costOf(t)]));
   const got = new Map<string, number>();
   const take = (t: Task, pool: number) => {

@@ -49,7 +49,7 @@ import { renderBillPdf } from '@/lib/billPdfRenderer';
 import { useAuth } from '@/contexts/AuthContext';
 import { useWorkers } from '@/lib/workers';
 import { WorkerChip } from '@/components/WorkerChip';
-import { applyDepositOnPaid, remainingClientDeposit, remainingVehicleDeposit, sumDepositAppliedToClient, sumDepositAppliedToVehicle, splitDepositLeft, computeOpenBalance, depositForTask } from '@/lib/deposit';
+import { applyDepositOnPaid, remainingClientDeposit, remainingVehicleDeposit, sumDepositAppliedToClient, sumDepositAppliedToVehicle, splitDepositLeft, computeOpenBalance, depositForTask, isCompletedMoney } from '@/lib/deposit';
 import { buildPauseUpdatesForRunningTasks, buildSingleRunnerHealUpdates } from '@/lib/timerControl';
 
 
@@ -71,8 +71,12 @@ const taskMatches = (task: Task, filter: FilterType): boolean =>
   filter === 'history' ? !!task.isHistory : !task.isHistory && statusMatches(task.status, filter);
 
 // Money: History jobs still count by their status (paid / not paid) on the other tabs.
+// Money: History jobs count on All (open work) and Paid. Billed shows unpaid
+// History on its own line; Completed and Active never include History.
 const historyMoneyTasks = (tasks: Task[], clientId: string, filter: FilterType): Task[] =>
-  filter === 'history' ? [] : tasks.filter(t => t.isHistory && t.clientId === clientId && statusMatches(t.status, filter));
+  filter === 'all' || filter === 'paid'
+    ? tasks.filter(t => t.isHistory && t.clientId === clientId && statusMatches(t.status === 'paid' ? 'paid' : 'billed', filter))
+    : [];
 
 const statusColors: Record<string, string> = {
   'pending': 'bg-yellow-500/20 text-yellow-700 dark:text-yellow-400 border-yellow-500/40',
@@ -887,7 +891,7 @@ const DesktopDashboard = () => {
         return {
           left: remainingVehicleDeposit(v, tasks),
           billed: sumCost(vTasks.filter(t => t.status === 'billed')),
-          completed: sumCost(vTasks.filter(t => t.status === 'completed')),
+          completed: sumCost(vTasks.filter(isCompletedMoney)),
         };
       }),
       remainingClientDeposit(client, tasks)
@@ -1756,6 +1760,10 @@ const DesktopDashboard = () => {
                           const subtractsDeposit = filter === 'all' || filter === 'billed' || filter === 'completed';
                           const showDeposit = depositLeft > 0;
                           const toPay = Math.max(0, clientRevenue - (showDeposit ? depositLeft : 0));
+                          const historyDue = filter === 'billed'
+                            ? tasks.filter(t => t.isHistory && t.clientId === client.id && t.status !== 'paid')
+                                .reduce((sum, t) => sum + Math.max(0, getTaskCost(t) - depositForTask(t, vehicles, tasks, client, getTaskCost)), 0)
+                            : 0;
                           const label = filter === 'all' ? 'Open work'
                             : filter === 'billed' ? 'Billed'
                             : filter === 'completed' ? 'Completed'
@@ -1767,7 +1775,7 @@ const DesktopDashboard = () => {
                             : filter === 'active' ? 'text-blue-600 dark:text-blue-400'
                             : 'text-foreground';
                           const openClientDeposits = (e: React.MouseEvent) => { e.stopPropagation(); setDepositDialog({ type: 'client', id: client.id, name: client.name }); };
-                          if (clientGross <= 0) return null;
+                          if (clientGross <= 0 && historyDue <= 0) return null;
                           return (
                             <div className="flex items-baseline gap-2 mt-2 text-sm flex-wrap">
                               <span className={labelColor}>{label} <span className="font-bold">{formatCurrency(clientGross)}</span></span>
@@ -1802,6 +1810,14 @@ const DesktopDashboard = () => {
                               )}
                               {!hasClientDeposit && !hasCarDeposits && filter !== 'paid' && (
                                 <button className="ml-2 text-xs text-muted-foreground hover:text-primary underline underline-offset-2" onClick={openClientDeposits}>+ Add deposit</button>
+                              )}
+                              {/* Billed tab: unpaid History on its own line (deposit left after Billed goes to it). */}
+                              {filter === 'billed' && historyDue > 0 && (
+                                <div className="basis-full flex items-baseline gap-2 mt-1">
+                                  <span className="text-sky-700 dark:text-sky-400">History not paid <span className="font-bold">{formatCurrency(historyDue)}</span></span>
+                                  <span className="text-muted-foreground">·</span>
+                                  <span className="text-red-700 dark:text-red-400">Total due <span className="font-bold">{formatCurrency(toPay + historyDue)}</span></span>
+                                </div>
                               )}
                             </div>
                           );

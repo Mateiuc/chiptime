@@ -102,6 +102,22 @@ export const WorkspaceManager = ({ open, onOpenChange }: Props) => {
     }
   };
 
+  // Take a worker out of this workspace. They lose access to the app data and
+  // to client portal links made by the app (server checks membership).
+  const removeMember = async (userId: string) => {
+    if (!workspace) return;
+    const { error } = await supabase.rpc('remove_workspace_member' as any, {
+      _workspace_id: workspace.id,
+      _user_id: userId,
+    });
+    if (error) {
+      toast({ title: 'Could not remove member', description: error.message, variant: 'destructive' });
+      return;
+    }
+    toast({ title: 'Member removed' });
+    load();
+  };
+
   const deleteInvite = async (id: string) => {
     const { error } = await supabase.from('workspace_invites').delete().eq('id', id);
     if (error) {
@@ -181,6 +197,8 @@ export const WorkspaceManager = ({ open, onOpenChange }: Props) => {
                     isYou={isYou}
                     canEdit={canEditNickname}
                     onSaved={load}
+                    canRemove={isAdmin && !isYou && m.role !== 'owner'}
+                    onRemove={() => removeMember(m.user_id)}
                   />
                 );
               })}
@@ -205,11 +223,15 @@ interface MemberRowItemProps {
   isYou: boolean;
   canEdit: boolean;
   onSaved: () => void;
+  canRemove?: boolean;
+  onRemove?: () => Promise<void> | void;
 }
 
-const MemberRowItem = ({ userId, name, email, nickname, role, isYou, canEdit, onSaved }: MemberRowItemProps) => {
+const MemberRowItem = ({ userId, name, email, nickname, role, isYou, canEdit, onSaved, canRemove, onRemove }: MemberRowItemProps) => {
   const { toast } = useNotifications();
   const [editing, setEditing] = useState(false);
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const [removing, setRemoving] = useState(false);
   const [value, setValue] = useState(nickname);
   const [saving, setSaving] = useState(false);
 
@@ -263,8 +285,25 @@ const MemberRowItem = ({ userId, name, email, nickname, role, isYou, canEdit, on
           </div>
         )}
       </div>
-      {!editing && (
+      {!editing && confirmRemove && (
         <div className="flex items-center gap-1">
+          <span className="text-xs text-destructive font-medium">Remove?</span>
+          <Button size="icon" variant="ghost" className="h-7 w-7" disabled={removing} aria-label="Yes, remove member"
+            onClick={async () => { setRemoving(true); try { await onRemove?.(); } finally { setRemoving(false); setConfirmRemove(false); } }}>
+            {removing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5 text-destructive" />}
+          </Button>
+          <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => setConfirmRemove(false)} aria-label="Cancel remove">
+            <X className="h-3.5 w-3.5" />
+          </Button>
+        </div>
+      )}
+      {!editing && !confirmRemove && (
+        <div className="flex items-center gap-1">
+          {canRemove && (
+            <Button size="icon" variant="ghost" className="h-7 w-7 text-destructive" onClick={() => setConfirmRemove(true)} aria-label="Remove member" title="Remove from workspace">
+              <Trash2 className="h-3.5 w-3.5" />
+            </Button>
+          )}
           {canEdit && (
             <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => setEditing(true)} aria-label="Edit nickname" title={nickname ? 'Edit nickname' : 'Add nickname'}>
               <Pencil className="h-3.5 w-3.5" />

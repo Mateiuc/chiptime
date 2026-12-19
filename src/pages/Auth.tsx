@@ -11,7 +11,7 @@ import { useNotifications } from '@/hooks/useNotifications';
 import { Loader2, Wrench } from 'lucide-react';
 
 type Mode = 'signin' | 'signup';
-type WorkspaceStep = 'choose' | 'create' | 'join' | 'claim';
+type WorkspaceStep = 'choose' | 'create' | 'join';
 
 const Auth = () => {
   const navigate = useNavigate();
@@ -39,7 +39,6 @@ const Auth = () => {
   const [wsStep, setWsStep] = useState<WorkspaceStep>('choose');
   const [workspaceName, setWorkspaceName] = useState('');
   const [inviteCode, setInviteCode] = useState('');
-  const [hasUnclaimed, setHasUnclaimed] = useState(false);
 
   // Once authenticated and workspace resolved, move on
   useEffect(() => {
@@ -48,18 +47,6 @@ const Auth = () => {
       navigate(nextPath ?? '/', { replace: true });
     }
   }, [loading, session, workspace, navigate, nextPath]);
-
-  // Once signed in but no workspace, check if there's an unclaimed one to offer claim
-  useEffect(() => {
-    if (!session || workspace) return;
-    (async () => {
-      const { count } = await supabase
-        .from('workspaces')
-        .select('id', { count: 'exact', head: true })
-        .eq('is_unclaimed', true);
-      setHasUnclaimed((count ?? 0) > 0);
-    })();
-  }, [session, workspace]);
 
   const handleEmailAuth = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -113,24 +100,6 @@ const Auth = () => {
     }
   };
 
-  const handleClaim = async () => {
-    setBusy(true);
-    try {
-      const { data, error } = await supabase.rpc('claim_unclaimed_workspace');
-      if (error) throw error;
-      if (!data) {
-        toast({ title: 'Nothing to claim', description: 'No unclaimed workspace available.' });
-      } else {
-        toast({ title: 'Workspace claimed', description: 'You now own the existing workspace.' });
-        await refreshWorkspace();
-      }
-    } catch (err: any) {
-      toast({ title: 'Claim failed', description: err.message, variant: 'destructive' });
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const handleCreateWorkspace = async () => {
     if (!session?.user) return;
     if (!workspaceName.trim()) {
@@ -157,8 +126,10 @@ const Auth = () => {
     if (!inviteCode.trim()) return;
     setBusy(true);
     try {
-      const { error } = await supabase.rpc('redeem_workspace_invite', { _code: inviteCode.trim() });
+      const { data, error } = await supabase.rpc('redeem_workspace_invite', { _code: inviteCode.trim() });
       if (error) throw error;
+      // Wrong code comes back empty (the server counts it; 5 wrong per hour max).
+      if (!data) throw new Error('Invalid or already-used invite code');
       toast({ title: 'Joined workspace' });
       await refreshWorkspace();
     } catch (err: any) {
@@ -220,11 +191,6 @@ const Auth = () => {
                   </div>
                 )}
                 <div className="h-px bg-border my-2" />
-                {hasUnclaimed && (
-                  <Button onClick={handleClaim} disabled={busy} className="w-full" variant="default">
-                    {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Claim existing workspace (recommended)'}
-                  </Button>
-                )}
                 <Button onClick={() => setWsStep('create')} variant="outline" className="w-full">
                   Create a new workspace
                 </Button>

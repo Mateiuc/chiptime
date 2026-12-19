@@ -66,11 +66,12 @@ const ClientPortal = () => {
   const location = useLocation();
   const [searchParams] = useSearchParams();
 
-  const isPreview = searchParams.get('preview') === '1';
+  // Random open link from the shop app (replaces old ?preview=1).
+  const linkToken = searchParams.get('t');
 
   const [pin, setPin] = useState('');
   const [error, setError] = useState('');
-  const [verified, setVerified] = useState(isPreview);
+  const [verified, setVerified] = useState(false);
   const [costSummary, setCostSummary] = useState<ClientCostSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [verifying, setVerifying] = useState(false);
@@ -94,7 +95,7 @@ const ClientPortal = () => {
     const load = async () => {
       try {
         if (cloudPortalId) {
-          const result = await checkPortalAccess(cloudPortalId, isPreview);
+          const result = await checkPortalAccess(cloudPortalId, linkToken);
           if (result.requiresCode) {
             setRequiresCode(true);
             if (result.locked && result.lockedUntil) {
@@ -148,8 +149,8 @@ const ClientPortal = () => {
       if (document.visibilityState !== 'visible' || busy) return;
       busy = true;
       try {
-        if (isPreview || !requiresCode) {
-          const result = await checkPortalAccess(cloudPortalId, isPreview);
+        if (!requiresCode) {
+          const result = await checkPortalAccess(cloudPortalId, linkToken);
           if (result.data) setCostSummary(result.data);
         } else if (pin.length === 4) {
           const result = await fetchPortalWithCode(cloudPortalId, pin);
@@ -167,7 +168,7 @@ const ClientPortal = () => {
       document.removeEventListener('visibilitychange', reload);
       window.removeEventListener('focus', reload);
     };
-  }, [cloudPortalId, verified, isPreview, requiresCode, pin]);
+  }, [cloudPortalId, verified, linkToken, requiresCode, pin]);
 
   const handleVerify = async () => {
     if (cloudPortalId) {

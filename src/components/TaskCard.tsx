@@ -27,7 +27,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { billWithDiagnostic } from '@/lib/billDiagnostic';
 // Shown even when on-screen messages are turned off in Settings.
 import { toast as alwaysToast } from '@/hooks/use-toast';
-import { PORTAL_BASE_URL } from '@/lib/clientPortalUtils';
+import { PORTAL_BASE_URL, openShopPortal } from '@/lib/clientPortalUtils';
 import { ImportedBadge } from '@/components/ImportedBadge';
 import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
 import { Capacitor } from '@capacitor/core';
@@ -912,7 +912,7 @@ export const TaskCard = ({
                   {isCompleted && client && (
                     <DropdownMenuItem onClick={() => {
                       if (client.portalId) {
-                        window.open(`${PORTAL_BASE_URL}/client-view?id=${client.portalId}&preview=1`, '_blank');
+                        openShopPortal(client.portalId).catch(() => toast({ title: 'Error', description: 'Could not open portal', variant: 'destructive' }));
                       }
                     }} disabled={!client.portalId}>
                       <Eye className="h-4 w-4 mr-2" />

@@ -949,10 +949,39 @@ export async function regeneratePortalPin(
 }
 
 /**
+ * Ask the server for a NEW random portal link (only for people signed in to the
+ * portal's workspace). Each call gives a different link; it lets the shop open
+ * the portal without the PIN for 1 hour. Replaces the old `&preview=1`.
+ */
+export async function getShopPortalUrl(portalId: string): Promise<string> {
+  const { data, error } = await supabase.functions.invoke('portal-open-link', {
+    body: { portalId },
+  });
+  if (error || !data?.token) throw new Error(error?.message || 'Could not open portal');
+  return `${PORTAL_BASE_URL}/client-view?id=${encodeURIComponent(portalId)}&t=${encodeURIComponent(data.token)}`;
+}
+
+/**
+ * Open the portal for the shop in a new tab. Pass a window opened earlier in the
+ * click (keeps popup blockers happy); otherwise one is opened here right away.
+ */
+export async function openShopPortal(portalId: string, win?: Window | null): Promise<void> {
+  const w = win === undefined ? window.open('about:blank', '_blank') : win;
+  try {
+    const url = await getShopPortalUrl(portalId);
+    if (w) w.location.href = url;
+    else window.open(url, '_blank');
+  } catch (e) {
+    if (w) w.close();
+    throw e;
+  }
+}
+
+/**
  * Check if a cloud portal requires an access code.
  * Returns metadata without exposing any data.
  */
-export async function checkPortalAccess(portalId: string, preview?: boolean): Promise<{
+export async function checkPortalAccess(portalId: string, linkToken?: string | null): Promise<{
   requiresCode: boolean;
   clientName?: string;
   data?: ClientCostSummary;
@@ -961,7 +990,7 @@ export async function checkPortalAccess(portalId: string, preview?: boolean): Pr
 }> {
   const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL as string | undefined) || '';
   let url = `${supabaseUrl}/functions/v1/get-portal?id=${encodeURIComponent(portalId)}`;
-  if (preview) url += '&preview=1';
+  if (linkToken) url += `&t=${encodeURIComponent(linkToken)}`;
   const resp = await fetch(url, {
     headers: {
       'apikey': import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,

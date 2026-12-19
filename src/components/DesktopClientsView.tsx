@@ -13,7 +13,7 @@ import { useNotifications } from '@/hooks/useNotifications';
 import { Mail, Phone, DollarSign, Edit, Trash2, Save, X, Car, Printer, KeyRound, Link2, Eye, ArrowRightLeft, Search, RotateCw } from 'lucide-react';
 import { EditVehicleDialog } from './EditVehicleDialog';
 import { getVehicleColorScheme } from '@/lib/vehicleColors';
-import { generateAccessCode, calculateClientCosts, encodeClientData, generatePortalHtmlFile, syncPortalToCloud, regeneratePortalPin, PORTAL_BASE_URL } from '@/lib/clientPortalUtils';
+import { generateAccessCode, calculateClientCosts, encodeClientData, generatePortalHtmlFile, syncPortalToCloud, regeneratePortalPin, PORTAL_BASE_URL, openShopPortal } from '@/lib/clientPortalUtils';
 import { getClientFinancials as sharedGetClientFinancials } from '@/lib/clientFinancials';
 import { formatCurrency, formatDuration } from '@/lib/formatTime';
 import { computeOpenBalance } from '@/lib/deposit';
@@ -432,11 +432,14 @@ export const DesktopClientsView = ({
                     </Button>
                   )}
                   <Button size="sm" variant="outline" onClick={async () => {
+                    // Open synchronously to keep the click (avoids popup blocker)
+                    const win = window.open('about:blank', '_blank');
                     try {
                       const result = await syncPortalToCloud(selectedClient, vehicles, tasks, settings.defaultHourlyRate, settings.defaultCloningRate, settings.defaultProgrammingRate, settings.defaultAddKeyRate, settings.defaultAllKeysLostRate, settings.paymentLink, settings.paymentLabel, settings.paymentMethods, selectedClient.portalLogoUrl || settings.portalLogoUrl, selectedClient.portalBgColor || settings.portalBgColor, selectedClient.portalBusinessName || settings.portalBusinessName, selectedClient.portalBgImageUrl || settings.portalBgImageUrl);
                       onUpdateClient(selectedClient.id, { portalId: result.portalId, accessCode: result.accessCode });
-                      window.open(`${PORTAL_BASE_URL}/client-view?id=${result.portalId}&preview=1`, '_blank');
+                      await openShopPortal(result.portalId, win);
                     } catch {
+                      if (win) win.close();
                       toast({ title: 'Error', description: 'Could not open portal', variant: 'destructive' });
                     }
                   }}><Eye className="h-3.5 w-3.5 mr-1" /> Portal</Button>

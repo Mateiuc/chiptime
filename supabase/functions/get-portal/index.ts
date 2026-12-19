@@ -1,6 +1,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { corsHeaders, handlePreflight } from '../_shared/cors.ts'
 import { checkRateLimit } from '../_shared/ratelimit.ts'
+import { checkPortalLinkToken } from '../_shared/portalLink.ts'
 
 // Constant-time string compare to avoid leaking access-code prefixes via
 // response-time differences. Length check is acceptable here — portal
@@ -28,8 +29,10 @@ Deno.serve(async (req) => {
   try {
     const url = new URL(req.url)
     const id = url.searchParams.get('id')
-    const preview = url.searchParams.get('preview') === '1'
     const code = url.searchParams.get('code')
+    // `t` = random open link made by portal-open-link for a workspace member.
+    // (The old ?preview=1 is no longer accepted: it let anyone skip the PIN.)
+    const linkToken = url.searchParams.get('t')
 
     if (!id) {
       return new Response(JSON.stringify({ error: 'Missing id parameter' }), {
@@ -65,8 +68,10 @@ Deno.serve(async (req) => {
       })
     }
 
+    const openedByShop = await checkPortalLinkToken(linkToken, data.id)
+
     // If portal has an access code, validate it server-side
-    if (data.access_code && !preview) {
+    if (data.access_code && !openedByShop) {
       // No code provided — return metadata only (requiresCode flag).
       // Surface lock state so the client can disable input early.
       if (!code) {

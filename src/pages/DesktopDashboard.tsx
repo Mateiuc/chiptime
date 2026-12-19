@@ -31,7 +31,7 @@ import { formatDuration, formatCurrency, formatTime, calcPeriodCost, formatSessi
 import { computeTaskTotal, computeVehicleTotal, computeTaskCost, makeBillingLock, computeTaskTotalAllocated } from '@/lib/billing';
 import { getClientFinancials as sharedGetClientFinancials, getVehicleFinancials as sharedGetVehicleFinancials } from '@/lib/clientFinancials';
 import { photoStorageService } from '@/services/photoStorageService';
-import { syncPortalToCloud, generateAccessCode, calculateClientCosts, encodeClientData, generatePortalHtmlFile, PORTAL_BASE_URL } from '@/lib/clientPortalUtils';
+import { syncPortalToCloud, generateAccessCode, calculateClientCosts, encodeClientData, generatePortalHtmlFile, PORTAL_BASE_URL, openShopPortal } from '@/lib/clientPortalUtils';
 import { parseWorkHistoryXls } from '@/lib/xlsImporter';
 import { SyncData } from '@/services/appSyncService';
 import { getVehicleColorScheme } from '@/lib/vehicleColors';
@@ -1668,9 +1668,7 @@ const DesktopDashboard = () => {
                               try {
                                 const result = await syncPortalToCloud(client, vehicles, tasks, settings.defaultHourlyRate, settings.defaultCloningRate, settings.defaultProgrammingRate, settings.defaultAddKeyRate, settings.defaultAllKeysLostRate, settings.paymentLink, settings.paymentLabel, settings.paymentMethods, client.portalLogoUrl || settings.portalLogoUrl, client.portalBgColor || settings.portalBgColor, client.portalBusinessName || settings.portalBusinessName, client.portalBgImageUrl || settings.portalBgImageUrl);
                                 updateClient(client.id, { portalId: result.portalId, accessCode: result.accessCode });
-                                const url = `${PORTAL_BASE_URL}/client-view?id=${result.portalId}&preview=1`;
-                                if (win) win.location.href = url;
-                                else window.open(url, '_blank');
+                                await openShopPortal(result.portalId, win);
                               } catch {
                                 if (win) win.close();
                                 toast({ title: 'Error', description: 'Could not open portal preview', variant: 'destructive' });
@@ -2109,7 +2107,7 @@ const DesktopDashboard = () => {
                                           </Button>
                                         )}
                                         {client.portalId && (
-                                          <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => window.open(`${PORTAL_BASE_URL}/client-view?id=${client.portalId}&preview=1`, '_blank')} title="Client Portal">
+                                          <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => { openShopPortal(client.portalId!).catch(() => toast({ title: 'Error', description: 'Could not open portal', variant: 'destructive' })); }} title="Client Portal">
                                             <ExternalLink className="h-3.5 w-3.5" />
                                           </Button>
                                         )}

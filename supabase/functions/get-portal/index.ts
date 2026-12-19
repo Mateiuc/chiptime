@@ -2,6 +2,13 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { corsHeaders, handlePreflight } from '../_shared/cors.ts'
 import { checkRateLimit } from '../_shared/ratelimit.ts'
 import { checkPortalLinkToken } from '../_shared/portalLink.ts'
+import {
+  PORTAL_LINK_SECONDS,
+  extractStoragePath,
+  isLegacyPath,
+  isPortalDiagnosticPath,
+  isPortalPhotoPath,
+} from './portalPaths.ts'
 
 // Constant-time string compare to avoid leaking access-code prefixes via
 // response-time differences. Length check is acceptable here — portal
@@ -174,8 +181,9 @@ Deno.serve(async (req) => {
     // Resolve any private storage paths in the photo arrays into short-lived
     // signed URLs so the public portal can render them without making the
     // session-photos bucket public.
-    let portalData = await signPortalPhotos(supabase, data.data)
-    portalData = await signPortalDiagnosticPdfs(supabase, portalData)
+    // Only files of the workspace that owns this portal are ever signed.
+    let portalData = await signPortalPhotos(supabase, data.data, data.workspace_id)
+    portalData = await signPortalDiagnosticPdfs(supabase, portalData, data.workspace_id)
 
     return new Response(JSON.stringify({
       data: portalData,
@@ -193,57 +201,81 @@ Deno.serve(async (req) => {
   }
 })
 
+// Task (and vehicle) ids of the workspace, used to accept old files stored
+// as `taskId/photo.jpg` or `taskId/report.pdf`.
+async function loadWorkspaceTaskIds(supabase: any, workspaceId: string, withVehicles = false): Promise<Set<string>> {
+  const ids = new Set<string>()
+  const { data: rows, error } = await supabase
+    .from('app_sync')
+    .select(withVehicles ? 'tasks:data->tasks, vehicles:data->vehicles' : 'tasks:data->tasks')
+    .eq('workspace_id', workspaceId)
+  if (error) {
+    console.error('Portal task lookup error:', error)
+    return ids
+  }
+  for (const row of rows || []) {
+    if (!Array.isArray(row?.tasks)) continue
+    for (const task of row.tasks) {
+      if (typeof task?.id === 'string') ids.add(task.id)
+    }
+    if (Array.isArray(row?.vehicles)) {
+      for (const vehicle of row.vehicles) {
+        if (typeof vehicle?.id === 'string') ids.add(vehicle.id)
+      }
+    }
+  }
+  return ids
+}
+
 // Walk the slimmed portal payload and replace storage paths in `ph[]` with
-// short-lived signed URLs. Entries that look like legacy public/signed
-// session-photos URLs are also re-signed by extracting their storage path.
-async function signPortalPhotos(supabase: any, payload: any): Promise<any> {
+// short-lived signed URLs. Only photos that belong to the portal's own
+// workspace are signed; any other stored-file entry is removed.
+async function signPortalPhotos(supabase: any, payload: any, workspaceId: string | null): Promise<any> {
   if (!payload || !Array.isArray(payload.v)) return payload
 
-  const LEGACY_URL_RE = /\/storage\/v1\/object\/(?:public|sign|authenticated)\/session-photos\/([^?#]+)/i
-  const extractPath = (entry: string): string | null => {
-    if (!entry) return null
-    if (!/^https?:\/\//i.test(entry)) return entry
-    const m = entry.match(LEGACY_URL_RE)
-    if (!m) return null
-    try { return decodeURIComponent(m[1]) } catch { return m[1] }
-  }
-
-  const paths = new Set<string>()
+  const candidates = new Set<string>()
   for (const vehicle of payload.v) {
     if (!Array.isArray(vehicle?.s)) continue
     for (const session of vehicle.s) {
       if (!Array.isArray(session?.ph)) continue
       for (const entry of session.ph) {
-        if (typeof entry !== 'string') continue
-        const p = extractPath(entry)
-        if (p) paths.add(p)
+        const p = extractStoragePath(entry, 'session-photos')
+        if (p) candidates.add(p)
       }
     }
   }
 
-  if (paths.size === 0) return payload
+  if (candidates.size === 0) return payload
 
-  const pathList = Array.from(paths)
-  const map: Record<string, string> = {}
-  const { data: signed, error } = await supabase.storage
-    .from('session-photos')
-    .createSignedUrls(pathList, 60 * 60) // 1h
-  if (error) {
-    console.error('Portal photo signing error:', error)
-    return payload
+  const candidateList = Array.from(candidates)
+  let ownedTaskIds = new Set<string>()
+  if (workspaceId && candidateList.some(isLegacyPath)) {
+    ownedTaskIds = await loadWorkspaceTaskIds(supabase, workspaceId)
   }
-  for (const item of signed || []) {
-    if (item.path && item.signedUrl) map[item.path] = item.signedUrl
+  const allowed = candidateList.filter((p) => isPortalPhotoPath(p, workspaceId, ownedTaskIds))
+  if (allowed.length !== candidateList.length) {
+    console.warn(`Portal photos: dropped ${candidateList.length - allowed.length} path(s) outside workspace ${workspaceId}`)
+  }
+
+  const map: Record<string, string> = {}
+  if (allowed.length > 0) {
+    const { data: signed, error } = await supabase.storage
+      .from('session-photos')
+      .createSignedUrls(allowed, PORTAL_LINK_SECONDS)
+    if (error) console.error('Portal photo signing error:', error)
+    for (const item of signed || []) {
+      if (item.path && item.signedUrl) map[item.path] = item.signedUrl
+    }
   }
 
   for (const vehicle of payload.v) {
     if (!Array.isArray(vehicle?.s)) continue
     for (const session of vehicle.s) {
       if (!Array.isArray(session?.ph)) continue
-      session.ph = session.ph.map((entry: string) => {
-        if (typeof entry !== 'string') return entry
-        const p = extractPath(entry)
-        return p && map[p] ? map[p] : entry
+      session.ph = session.ph.flatMap((entry: unknown) => {
+        const p = extractStoragePath(entry, 'session-photos')
+        if (!p) return [entry] // not a stored file (plain outside link)
+        return map[p] ? [map[p]] : []
       })
     }
   }
@@ -251,55 +283,51 @@ async function signPortalPhotos(supabase: any, payload: any): Promise<any> {
   return payload
 }
 
-
 // Walk the slimmed portal payload and replace `dpdf` storage paths with
-// short-lived signed URLs from the diagnostic-pdfs bucket. Entries that
-// already look like absolute URLs (legacy) are left untouched.
-async function signPortalDiagnosticPdfs(supabase: any, payload: any): Promise<any> {
+// short-lived signed URLs from the diagnostic-pdfs bucket. Only reports of
+// the portal's own workspace are signed; any other stored path is removed.
+async function signPortalDiagnosticPdfs(supabase: any, payload: any, workspaceId: string | null): Promise<any> {
   if (!payload || !Array.isArray(payload.v)) return payload
 
-  const LEGACY_URL_RE = /\/storage\/v1\/object\/(?:public|sign|authenticated)\/diagnostic-pdfs\/([^?#]+)/i
-  const extractPath = (entry: string): string | null => {
-    if (!entry) return null
-    if (!/^https?:\/\//i.test(entry)) return entry
-    const m = entry.match(LEGACY_URL_RE)
-    if (!m) return null
-    try { return decodeURIComponent(m[1]) } catch { return m[1] }
-  }
-
-  const paths = new Set<string>()
+  const candidates = new Set<string>()
   for (const vehicle of payload.v) {
     if (!Array.isArray(vehicle?.s)) continue
     for (const session of vehicle.s) {
-      const entry = session?.dpdf
-      if (typeof entry !== 'string' || !entry) continue
-      const p = extractPath(entry)
-      if (p) paths.add(p)
+      const p = extractStoragePath(session?.dpdf, 'diagnostic-pdfs')
+      if (p) candidates.add(p)
     }
   }
 
-  if (paths.size === 0) return payload
+  if (candidates.size === 0) return payload
 
-  const pathList = Array.from(paths)
-  const map: Record<string, string> = {}
-  const { data: signed, error } = await supabase.storage
-    .from('diagnostic-pdfs')
-    .createSignedUrls(pathList, 60 * 60) // 1h
-  if (error) {
-    console.error('Portal diagnostic PDF signing error:', error)
-    return payload
+  const candidateList = Array.from(candidates)
+  let ownedIds = new Set<string>()
+  if (workspaceId && candidateList.some(isLegacyPath)) {
+    ownedIds = await loadWorkspaceTaskIds(supabase, workspaceId, true)
   }
-  for (const item of signed || []) {
-    if (item.path && item.signedUrl) map[item.path] = item.signedUrl
+  const allowed = candidateList.filter((p) => isPortalDiagnosticPath(p, workspaceId, ownedIds))
+  if (allowed.length !== candidates.size) {
+    console.warn(`Portal reports: dropped ${candidates.size - allowed.length} path(s) outside workspace ${workspaceId}`)
+  }
+
+  const map: Record<string, string> = {}
+  if (allowed.length > 0) {
+    const { data: signed, error } = await supabase.storage
+      .from('diagnostic-pdfs')
+      .createSignedUrls(allowed, PORTAL_LINK_SECONDS)
+    if (error) console.error('Portal diagnostic PDF signing error:', error)
+    for (const item of signed || []) {
+      if (item.path && item.signedUrl) map[item.path] = item.signedUrl
+    }
   }
 
   for (const vehicle of payload.v) {
     if (!Array.isArray(vehicle?.s)) continue
     for (const session of vehicle.s) {
-      const entry = session?.dpdf
-      if (typeof entry !== 'string' || !entry) continue
-      const p = extractPath(entry)
-      if (p && map[p]) session.dpdf = map[p]
+      const p = extractStoragePath(session?.dpdf, 'diagnostic-pdfs')
+      if (!p) continue
+      if (map[p]) session.dpdf = map[p]
+      else delete session.dpdf
     }
   }
 

@@ -1,6 +1,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { corsHeaders, handlePreflight } from '../_shared/cors.ts'
 import { checkRateLimit } from '../_shared/ratelimit.ts'
+import { keepAdminPortalFields } from './portalBilling.ts'
 
 function generateId(length = 8): string {
   const chars = 'abcdefghijklmnopqrstuvwxyz0123456789'
@@ -59,7 +60,7 @@ Deno.serve(async (req) => {
     // Resolve the user's primary workspace
     const { data: ws, error: wsErr } = await admin
       .from('workspace_members')
-      .select('workspace_id')
+      .select('workspace_id, role')
       .eq('user_id', userId)
       .order('created_at', { ascending: true })
       .limit(1)
@@ -71,18 +72,38 @@ Deno.serve(async (req) => {
       })
     }
     const workspaceId = ws.workspace_id
+    const callerIsAdmin = ws.role === 'owner' || ws.role === 'admin'
 
     // Find an existing portal for this client within this workspace only.
     // We select `access_code` too so we can PRESERVE it across syncs — the PIN
     // must stay stable until the caller explicitly asks to regenerate it.
     const { data: existing } = await admin
       .from('client_portals')
-      .select('id, access_code')
+      .select('id, access_code, data')
       .eq('client_local_id', clientLocalId)
       .eq('workspace_id', workspaceId)
       .maybeSingle()
 
     const portalId = existing?.id || generateId()
+
+    // Payment buttons and shop branding are admin-only: a worker's sync keeps
+    // the shop's saved values instead of whatever their device sent.
+    let portalData = data || {}
+    if (!callerIsAdmin) {
+      const { data: shopRow, error: shopErr } = await admin
+        .from('app_sync')
+        .select('settings:data->settings')
+        .eq('workspace_id', workspaceId)
+        .maybeSingle()
+      if (shopErr) {
+        console.error('Shop settings lookup error:', shopErr)
+        return new Response(JSON.stringify({ error: 'Database error' }), {
+          status: 500,
+          headers: { ...cors, 'Content-Type': 'application/json' },
+        })
+      }
+      portalData = keepAdminPortalFields(portalData, shopRow?.settings, existing?.data)
+    }
 
     // PIN resolution:
     // - regenerate=true → use the caller's new code (or generate one if missing)
@@ -110,7 +131,7 @@ Deno.serve(async (req) => {
         client_local_id: clientLocalId,
         client_name: clientName,
         access_code: effectiveAccessCode,
-        data: data || {},
+        data: portalData,
         workspace_id: workspaceId,
         updated_at: new Date().toISOString(),
       }, { onConflict: 'id' })

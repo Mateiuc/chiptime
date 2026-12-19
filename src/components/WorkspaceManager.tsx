@@ -1,3 +1,4 @@
+import { generateInviteCode } from '@/lib/inviteCode';
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -32,13 +33,6 @@ interface ProfileRow {
 interface Props {
   open: boolean;
   onOpenChange: (v: boolean) => void;
-}
-
-function generateInviteCode(): string {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let out = '';
-  for (let i = 0; i < 8; i++) out += chars[Math.floor(Math.random() * chars.length)];
-  return out.slice(0, 4) + '-' + out.slice(4);
 }
 
 export const WorkspaceManager = ({ open, onOpenChange }: Props) => {

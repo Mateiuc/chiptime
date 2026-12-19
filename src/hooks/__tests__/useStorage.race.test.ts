@@ -19,6 +19,8 @@ vi.mock("@/lib/capacitorStorage", () => ({
     getVehicles: async () => store.vehicles,
     getTasks: async () => store.tasks,
     getSettings: async () => store.settings,
+    getSchedule: async () => [],
+    setSchedule: async () => {},
     setClients: async (v: any[]) => { store.clients = v; },
     setVehicles: async (v: any[]) => { store.vehicles = v; },
     setTasks: async (v: any[]) => { store.tasks = v; },

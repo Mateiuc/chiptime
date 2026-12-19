@@ -164,7 +164,10 @@ const ClientPortal = () => {
     };
     document.addEventListener('visibilitychange', reload);
     window.addEventListener('focus', reload);
+    // Photo and report links last 15 minutes: renew them while the page stays open.
+    const renew = setInterval(reload, 10 * 60 * 1000);
     return () => {
+      clearInterval(renew);
       document.removeEventListener('visibilitychange', reload);
       window.removeEventListener('focus', reload);
     };

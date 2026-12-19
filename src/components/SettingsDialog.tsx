@@ -20,6 +20,7 @@ import { cn } from '@/lib/utils';
 import { WorkspaceManager } from './WorkspaceManager';
 import { CameraSettingsSection } from './CameraSettingsSection';
 import { Users } from 'lucide-react';
+import { useIsAdmin } from '@/lib/permissions';
 
 interface SettingsDialogProps {
   open: boolean;
@@ -65,6 +66,7 @@ export const SettingsDialog = ({
   onMoveVehicle,
 }: SettingsDialogProps) => {
   const [showWorkspace, setShowWorkspace] = useState(false);
+  const isAdmin = useIsAdmin();
   const [currentView, setCurrentView] = useState<DialogView>('menu');
   const [hourlyRate, setHourlyRate] = useState(settings.defaultHourlyRate.toString());
   const [cloningRate, setCloningRate] = useState(settings.defaultCloningRate?.toString() || '');
@@ -107,18 +109,33 @@ export const SettingsDialog = ({
 
 
   const handleSaveSettings = () => {
+    // Rates and payment methods belong to the shop admin; a worker's save keeps them as they are.
+    const billing = isAdmin
+      ? {
+          defaultHourlyRate: parseFloat(hourlyRate) || 75,
+          defaultCloningRate: cloningRate ? parseFloat(cloningRate) : undefined,
+          defaultProgrammingRate: programmingRate ? parseFloat(programmingRate) : undefined,
+          defaultAddKeyRate: addKeyRate ? parseFloat(addKeyRate) : undefined,
+          defaultAllKeysLostRate: allKeysLostRate ? parseFloat(allKeysLostRate) : undefined,
+          paymentMethods: paymentMethods.filter(m => m.label.trim() && m.url.trim()),
+        }
+      : {
+          defaultHourlyRate: settings.defaultHourlyRate,
+          defaultCloningRate: settings.defaultCloningRate,
+          defaultProgrammingRate: settings.defaultProgrammingRate,
+          defaultAddKeyRate: settings.defaultAddKeyRate,
+          defaultAllKeysLostRate: settings.defaultAllKeysLostRate,
+          paymentMethods: settings.paymentMethods,
+          paymentLink: settings.paymentLink,
+          paymentLabel: settings.paymentLabel,
+        };
     onSave({
-      defaultHourlyRate: parseFloat(hourlyRate) || 75,
-      defaultCloningRate: cloningRate ? parseFloat(cloningRate) : undefined,
-      defaultProgrammingRate: programmingRate ? parseFloat(programmingRate) : undefined,
-      defaultAddKeyRate: addKeyRate ? parseFloat(addKeyRate) : undefined,
-      defaultAllKeysLostRate: allKeysLostRate ? parseFloat(allKeysLostRate) : undefined,
+      ...billing,
       googleApiKey: settings.googleApiKey,
       ocrProvider,
 
       backup: settings.backup,
       notificationsEnabled,
-      paymentMethods: paymentMethods.filter(m => m.label.trim() && m.url.trim()),
     });
     setCurrentView('menu');
   };
@@ -345,6 +362,7 @@ export const SettingsDialog = ({
 
           {currentView === 'settings' && (
             <div className="space-y-4">
+              {isAdmin && (<>
               <div className="space-y-2">
                 <Label>Default Hourly Rate ($)</Label>
                 <Input
@@ -418,6 +436,7 @@ export const SettingsDialog = ({
                   This rate is added per session when marked as "All Keys Lost"
                 </p>
               </div>
+              </>)}
 
               <CameraSettingsSection />
 
@@ -436,6 +455,7 @@ export const SettingsDialog = ({
                 />
               </div>
 
+              {isAdmin && (
               <div className="space-y-2 border-t pt-4">
                 <Label className="text-base font-bold">Client Payment Methods</Label>
                 {paymentMethods.map((method, idx) => (
@@ -486,6 +506,7 @@ export const SettingsDialog = ({
                   These appear as "Pay Now" buttons in the client portal
                 </p>
               </div>
+              )}
 
               <div className="space-y-2">
                 <Label>VIN Scanning</Label>

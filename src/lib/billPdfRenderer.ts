@@ -20,7 +20,7 @@ import type { Task, Client, Vehicle, SessionPhoto, Settings as SettingsType } fr
 import { formatCurrency } from '@/lib/formatTime';
 import { applyLaborDiscount } from '@/lib/discount';
 import { stripDiacritics } from '@/lib/pdfUtils';
-import { computeSessionLaborDetails, computeSessionParts, ceilDollars, resolveRates } from '@/lib/billing';
+import { computeSessionLaborDetails, computeSessionParts, ceilDollars, resolveRates, ratesClientFor, isLocked } from '@/lib/billing';
 import { photoStorageService } from '@/services/photoStorageService';
 import {
   paintBillBackground,
@@ -67,11 +67,16 @@ export function computeBillTotals(
   client: Client | undefined,
   vehicle: Vehicle | undefined,
   settings: RendererSettings,
+  discountOverride?: number,
 ): BillTotals {
   // Build a SettingsType-shaped value so computeSessionLaborDetails / resolveRates
   // pick up every fallback rate (RendererSettings is a structural subset).
   const settingsForBilling = settings as unknown as SettingsType;
-  const hourlyRate = resolveRates(client ?? null, settingsForBilling).hourly;
+  // Billed / Paid tasks use their locked rates.
+  const rc = ratesClientFor(task, client ?? null);
+  const hourlyRate = resolveRates(rc, settingsForBilling).hourly;
+  // Imported (XLS / History) task: the imported price is the job's price.
+  const imported = task.importedSalary != null && task.importedSalary > 0;
 
   let baseLabor = 0;
   let totalMinHourAdj = 0;
@@ -86,8 +91,9 @@ export function computeBillTotals(
   let addKeyCount = 0;
   let allKeysLostCount = 0;
 
-  (task.sessions || []).forEach((session) => {
-    const d = computeSessionLaborDetails(session, client ?? null, settingsForBilling);
+  if (imported) baseLabor = task.importedSalary as number;
+  (imported ? [] : (task.sessions || [])).forEach((session) => {
+    const d = computeSessionLaborDetails(session, rc, settingsForBilling);
     baseLabor += d.baseLabor;
     minHourCount += (session.periods || []).filter(p => p.chargeMinimumHour && p.duration < 3600).length;
     if (d.minHourAdj > 0) {
@@ -102,11 +108,18 @@ export function computeBillTotals(
   });
 
   const rawLabor = baseLabor + totalMinHourAdj + totalCloning + totalProgramming + totalAddKey + totalAllKeysLost + totalJobs;
-  const partsCost = (task.sessions || []).reduce(
+  const partsCost = imported ? 0 : (task.sessions || []).reduce(
     (total, session) => total + computeSessionParts(session),
     0,
   );
-  const { discount: laborDiscount, laborAfter: laborCost } = applyLaborDiscount(rawLabor, vehicle);
+  // Locked task: the discount it got when billed. Otherwise today's car discount.
+  // Same discount as the job chip when the caller passes it; else the lock; else today's car discount.
+  const lockedDiscount = discountOverride != null
+    ? Math.min(Math.max(0, discountOverride), Math.max(0, rawLabor))
+    : isLocked(task) ? Math.min(task.billingLock!.discount || 0, Math.max(0, rawLabor)) : null;
+  const { discount: laborDiscount, laborAfter: laborCost } = lockedDiscount != null
+    ? { discount: lockedDiscount, laborAfter: rawLabor - lockedDiscount }
+    : applyLaborDiscount(rawLabor, vehicle);
   const totalCost = ceilDollars(laborCost + partsCost);
 
   return {
@@ -137,6 +150,8 @@ export interface RenderBillOptions {
   billedDate?: Date;
   /** Deposit set against this bill (Billed-first rule). Defaults to the car's deposit. */
   deposit?: number;
+  /** Car discount for this job, exactly as the job chip shows it (computeTaskTotalAllocated). */
+  discount?: number;
 }
 
 // Layout constants — used by both measure and draw passes.
@@ -197,19 +212,27 @@ function measureRow(doc: jsPDF, row: FlowRow): MeasuredRow {
 
 export async function renderBillPdf(opts: RenderBillOptions): Promise<jsPDF> {
   const { task, client, vehicle, settings } = opts;
-  const totals = computeBillTotals(task, client, vehicle, settings);
+  const totals = computeBillTotals(task, client, vehicle, settings, opts.discount);
   const settingsForBilling = settings as unknown as SettingsType;
 
   const doc = new jsPDF({ format: 'letter' });
 
   // ----- Build flow rows -----
   const flowRows: FlowRow[] = [];
-  (task.sessions || []).forEach((session) => {
+  const rc = ratesClientFor(task, client ?? null);
+  const imported = task.importedSalary != null && task.importedSalary > 0;
+  if (imported) {
+    // Imported (History) job: one row with its imported price.
+    const dur = (task.sessions || []).reduce((t, s) => t + (s.periods || []).reduce((a, p) => a + p.duration, 0), 0);
+    const desc = (task.sessions || []).find(s => s.description)?.description || 'Work session';
+    flowRows.push({ kind: 'session', description: stripDiacritics(desc), time: formatDurationHHMM(dur), amount: formatCurrency(task.importedSalary as number) });
+  }
+  (imported ? [] : (task.sessions || [])).forEach((session) => {
     const sessionDuration = (session.periods || []).reduce((t, p) => t + p.duration, 0);
     // Single source of truth: time-based labor portion only (services and
     // min-hour adjustments render as separate option rows so the breakdown
     // stays itemised and reconciles to the totals block).
-    const d = computeSessionLaborDetails(session, client ?? null, settingsForBilling);
+    const d = computeSessionLaborDetails(session, rc, settingsForBilling);
     flowRows.push({
       kind: 'session',
       description: stripDiacritics(session.description || 'Work session'),
@@ -234,7 +257,7 @@ export async function renderBillPdf(opts: RenderBillOptions): Promise<jsPDF> {
   if (totals.totalAddKey > 0) flowRows.push({ kind: 'option', label: `Add Key (x${totals.addKeyCount})`, amount: formatCurrency(totals.totalAddKey) });
   if (totals.totalAllKeysLost > 0) flowRows.push({ kind: 'option', label: `All Keys Lost (x${totals.allKeysLostCount})`, amount: formatCurrency(totals.totalAllKeysLost) });
 
-  const allParts = (task.sessions || []).reduce(
+  const allParts = (imported ? [] : (task.sessions || [])).reduce(
     (acc, s) => acc.concat(s.parts || []),
     [] as NonNullable<Task['sessions'][number]['parts']>,
   );

@@ -19,6 +19,7 @@ import {
   computeSessionLaborDetails,
   computeSessionParts,
   computeTaskTotal,
+  ratesClientFor,
 } from '@/lib/billing';
 
 export interface FinancialsBreakdown {
@@ -60,7 +61,7 @@ function aggregate(
     }
 
     for (const session of task.sessions || []) {
-      const d = computeSessionLaborDetails(session, client, settings);
+      const d = computeSessionLaborDetails(session, ratesClientFor(task, client), settings);
       acc.totalLaborCost += d.total;
       acc.totalMinHourAdj += d.minHourAdj;
       acc.totalCloning += d.cloning;

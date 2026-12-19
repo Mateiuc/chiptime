@@ -160,6 +160,8 @@ export const CompleteWorkDialog = ({ open, onOpenChange, onComplete, vehicleLabe
                     <Switch
                       checked={periodMinHourFlags[0] || false}
                       onCheckedChange={v => setPeriodMinHourFlags([v])}
+                      // Min 1 Hour only for work under 1 hour
+                      disabled={!periodMinHourFlags[0] && (sessionPeriods[0]?.duration || 0) >= 3600}
                     />
                   </div>
                 ) : (
@@ -181,6 +183,7 @@ export const CompleteWorkDialog = ({ open, onOpenChange, onComplete, vehicleLabe
                             updated[i] = v;
                             setPeriodMinHourFlags(updated);
                           }}
+                          disabled={!periodMinHourFlags[i] && period.duration >= 3600}
                         />
                       </div>
                     ))}

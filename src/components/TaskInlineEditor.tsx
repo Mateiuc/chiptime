@@ -542,6 +542,7 @@ export const TaskInlineEditor = ({ task, onSave, onCancel, onDelete, allTasks, c
                   size="icon"
                   className={`h-7 w-7 ${session.chargeMinimumHour ? 'text-primary' : 'text-muted-foreground/40'}`}
                   onClick={() => setSessions(prev => prev.map(s => s.id === session.id ? { ...s, chargeMinimumHour: !s.chargeMinimumHour } : s))}
+                      disabled={!session.chargeMinimumHour && (session.periods || []).reduce((t, p) => t + p.duration, 0) >= 3600}
                   title="Charge minimum 1 hour for this session"
                   aria-label="Charge minimum 1 hour for this session">
                   <Flag className="h-3.5 w-3.5" fill={session.chargeMinimumHour ? 'currentColor' : 'none'} />
@@ -656,11 +657,12 @@ export const TaskInlineEditor = ({ task, onSave, onCancel, onDelete, allTasks, c
                       {/* Min 1hr pill per period */}
                       <button
                         type="button"
+                        disabled={!period.chargeMinimumHour && period.duration >= 3600}
                         onClick={() => setSessions(prev => prev.map(s => s.id === session.id ? {
                           ...s,
                           periods: s.periods.map(p => p.id === period.id ? { ...p, chargeMinimumHour: !p.chargeMinimumHour } : p)
                         } : s))}
-                        className={`flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full border shrink-0 transition-colors ${
+                        className={`flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full border shrink-0 transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
                           period.chargeMinimumHour
                             ? 'bg-primary text-primary-foreground border-primary'
                             : 'bg-transparent text-muted-foreground border-border'

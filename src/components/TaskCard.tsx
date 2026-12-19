@@ -9,6 +9,7 @@ import { ChevronDown, ChevronUp, FileText, DollarSign, CheckCircle2, Play, MoreV
 import { formatDuration, formatCurrency, formatTime } from '@/lib/formatTime';
 import {
   computeSessionLaborDetails,
+  ratesClientFor,
   computeSessionParts,
   computeTaskTotalAllocated,
   resolveRates,
@@ -361,7 +362,7 @@ export const TaskCard = ({
   // shape used by handleGenerateBill / Share.
   const generateBillingPDF = async () => {
     try {
-      const doc = await renderBillPdf({ task, client, vehicle, settings, deposit: taskDeposit });
+      const doc = await renderBillPdf({ task, client, vehicle, settings, deposit: taskDeposit, discount: laborDiscount });
 
       const clientNameSafe = sanitizeForFilename(client?.name);
       const carBrand = sanitizeForFilename(vehicle?.make);
@@ -433,7 +434,7 @@ export const TaskCard = ({
         return;
       }
 
-      const doc = await renderBillPdf({ task, client, vehicle, settings, deposit: taskDeposit });
+      const doc = await renderBillPdf({ task, client, vehicle, settings, deposit: taskDeposit, discount: laborDiscount });
       const fileName = `preview_${sanitizeForFilename(client?.name)}_${sanitizeForFilename(vehicle?.make)}_${formatDateForFilename(task.createdAt)}.pdf`;
 
       const bill = await billWithDiagnostic(doc, task);
@@ -754,7 +755,9 @@ export const TaskCard = ({
   };
   // --- Single source of truth: src/lib/billing.ts ---
   const billingSettings = settings as Settings;
-  const rates = resolveRates(client, billingSettings);
+  // Billed / Paid tasks are priced with their locked rates.
+  const rateClient = ratesClientFor(task, client);
+  const rates = resolveRates(rateClient, billingSettings);
   const hourlyRate = rates.hourly;
 
   // Aggregate per-session breakdown (counts come from session flags; dollar
@@ -768,7 +771,7 @@ export const TaskCard = ({
     baseLabor = task.importedSalary as number;
   } else {
     for (const session of task.sessions || []) {
-      const d = computeSessionLaborDetails(session, client, billingSettings);
+      const d = computeSessionLaborDetails(session, rateClient, billingSettings);
       baseLabor += d.baseLabor;
       totalMinHourAdj += d.minHourAdj;
       totalCloning += d.cloning;

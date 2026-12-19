@@ -113,6 +113,13 @@ export interface WorkSession {
 
 export type TaskStatus = 'pending' | 'in-progress' | 'paused' | 'completed' | 'billed' | 'paid';
 
+export interface BillingLock {
+  rates: { hourly: number; cloning: number; programming: number; addKey: number; allKeysLost: number };
+  /** Car discount dollars given to this task when it was locked. */
+  discount: number;
+  at: Date;
+}
+
 export interface Task {
   id: string;
   clientId: string;
@@ -138,6 +145,13 @@ export interface Task {
    * Cleared when the task is un-marked paid.
    */
   depositApplied?: { vehicle: number; client: number; at: Date };
+  /**
+   * Price lock, written when the task is marked Billed (or Paid without a
+   * lock). While the task is Billed or Paid, its money uses these rates and
+   * this discount, so later changes to Settings / client rates / car
+   * discount never change it. Ignored for any other status.
+   */
+  billingLock?: BillingLock;
   diagnosticPdfUrl?: string; // Last-known signed URL (may expire)
   diagnosticPdfPath?: string; // Storage path in private bucket (canonical)
   createdBy?: string; // user_id of the worker who created this task

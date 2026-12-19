@@ -28,7 +28,7 @@ import { DepositLedger } from '@/components/DepositLedger';
 import { normalizeDeposits, depositTotal, allocateDepositUsage } from '@/lib/depositLedger';
 import { useNotifications } from '@/hooks/useNotifications';
 import { formatDuration, formatCurrency, formatTime, calcPeriodCost, formatSessionRange } from '@/lib/formatTime';
-import { computeTaskTotal, computeVehicleTotal, computeTaskCost } from '@/lib/billing';
+import { computeTaskTotal, computeVehicleTotal, computeTaskCost, makeBillingLock, computeTaskTotalAllocated } from '@/lib/billing';
 import { getClientFinancials as sharedGetClientFinancials, getVehicleFinancials as sharedGetVehicleFinancials } from '@/lib/clientFinancials';
 import { photoStorageService } from '@/services/photoStorageService';
 import { syncPortalToCloud, generateAccessCode, calculateClientCosts, encodeClientData, generatePortalHtmlFile, PORTAL_BASE_URL } from '@/lib/clientPortalUtils';
@@ -698,7 +698,7 @@ const DesktopDashboard = () => {
 
   // --- Bill PDF generation (delegates to shared renderer) ---
   const generateBillPdf = async (task: Task, client: Client, vehicle: Vehicle) => {
-    const doc = await renderBillPdf({ task, client, vehicle, settings, deposit: depositForTask(task, vehicles, tasks, client, getTaskCost) });
+    const doc = await renderBillPdf({ task, client, vehicle, settings, deposit: depositForTask(task, vehicles, tasks, client, getTaskCost), discount: computeTaskTotalAllocated(task, vehicle, tasks.filter(t => t.vehicleId === task.vehicleId), client, settings).discount });
 
     const fileName = `invoice-${stripDiacritics(client.name)}-${vehicle.vin}.pdf`;
     const bill = await billWithDiagnostic(doc, task);
@@ -801,11 +801,13 @@ const DesktopDashboard = () => {
     const task = tasks.find(t => t.id === taskId);
     const client = task ? clients.find(c => c.id === task.clientId) : null;
     // Phase 2: pure status flip — totals are always live (or importedSalary).
-    updateTask(taskId, { status: 'billed' });
+    // Lock the price now: later rate / discount changes never change a Billed or Paid job.
+    const billingLock = task ? makeBillingLock(task, vehicles, tasks, client || null, settings) : undefined;
+    updateTask(taskId, { status: 'billed', billingLock });
     // No cloud push here — Save button does that explicitly.
     toast({ title: 'Task Marked as Billed' });
     if (client) {
-      const updatedTasks = tasks.map(t => t.id === taskId ? { ...t, status: 'billed' as const } : t);
+      const updatedTasks = tasks.map(t => t.id === taskId ? { ...t, status: 'billed' as const, billingLock } : t);
       syncPortalToCloud(client, vehicles, updatedTasks, settings.defaultHourlyRate, settings.defaultCloningRate, settings.defaultProgrammingRate, settings.defaultAddKeyRate, settings.defaultAllKeysLostRate, settings.paymentLink, settings.paymentLabel, settings.paymentMethods, client.portalLogoUrl || settings.portalLogoUrl, client.portalBgColor || settings.portalBgColor, client.portalBusinessName || settings.portalBusinessName, client.portalBgImageUrl || settings.portalBgImageUrl)
         .then(result => { if (!client.portalId) updateClient(client.id, { portalId: result.portalId, accessCode: result.accessCode }); })
         .catch(err => console.warn('[CloudSync] Portal sync failed:', err));
@@ -820,11 +822,13 @@ const DesktopDashboard = () => {
       ? applyDepositOnPaid(task, vehicles, clientTasks, client, settings)
       : undefined;
     const paidAt = depositApplied?.at || new Date();
-    updateTask(taskId, { status: 'paid', paidAt, depositApplied });
+    // Keep the lock taken at Billed; lock now if it was never billed.
+    const billingLock = task ? (task.billingLock || makeBillingLock(task, vehicles, tasks, client, settings)) : undefined;
+    updateTask(taskId, { status: 'paid', paidAt, depositApplied, billingLock });
     // No cloud push here — Save button does that explicitly.
     toast({ title: 'Payment Recorded' });
     if (client) {
-      const updatedTasks = tasks.map(t => t.id === taskId ? { ...t, status: 'paid' as const } : t);
+      const updatedTasks = tasks.map(t => t.id === taskId ? { ...t, status: 'paid' as const, billingLock } : t);
       syncPortalToCloud(client, vehicles, updatedTasks, settings.defaultHourlyRate, settings.defaultCloningRate, settings.defaultProgrammingRate, settings.defaultAddKeyRate, settings.defaultAllKeysLostRate, settings.paymentLink, settings.paymentLabel, settings.paymentMethods, client.portalLogoUrl || settings.portalLogoUrl, client.portalBgColor || settings.portalBgColor, client.portalBusinessName || settings.portalBusinessName, client.portalBgImageUrl || settings.portalBgImageUrl)
         .then(result => { if (!client.portalId) updateClient(client.id, { portalId: result.portalId, accessCode: result.accessCode }); })
         .catch(err => console.warn('[CloudSync] Portal sync failed:', err));

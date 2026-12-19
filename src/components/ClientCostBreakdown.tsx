@@ -3,7 +3,7 @@ import { toast } from '@/hooks/use-toast';
 import { createPortal } from 'react-dom';
 import { ClientCostSummary, VehicleCostSummary } from '@/lib/clientPortalUtils';
 import { splitDepositLeft } from '@/lib/deposit';
-import { applyLaborDiscount } from '@/lib/discount';
+import { discountForOpenPool } from '@/lib/billing';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -198,12 +198,20 @@ export const ClientCostBreakdown = ({ costSummary, filter }: ClientCostBreakdown
 
   const allowedStatuses = filter ? statusMap[filter] : null;
 
+  // Car discount on a set of sessions: locked (Billed / Paid) jobs keep the
+  // discount they were billed with; open work gets what the car discount has left.
+  const discountOf = (vehicleSummary: VehicleCostSummary, list: VehicleCostSummary['sessions']) => {
+    const lockedHere = list.filter(s => s.locked).reduce((sum, s) => sum + (s.laborDiscount || 0), 0);
+    const lockedOnCar = vehicleSummary.sessions.filter(s => s.locked).reduce((sum, s) => sum + (s.laborDiscount || 0), 0);
+    const openLabor = list.filter(s => !s.locked).reduce((sum, s) => sum + s.laborCost, 0);
+    return lockedHere + discountForOpenPool(openLabor, vehicleSummary.vehicle, lockedOnCar);
+  };
   // Total of one car's sessions in the given statuses (same math as the filtered view below).
   const totalForStatuses = (vehicleSummary: VehicleCostSummary, statuses: string[]) => {
     const ss = vehicleSummary.sessions.filter(s => !s.history && statuses.includes(s.status));
     const labor = ss.reduce((sum, s) => sum + s.laborCost, 0);
     const parts = ss.reduce((sum, s) => sum + s.partsCost, 0);
-    return Math.max(0, labor - applyLaborDiscount(labor, vehicleSummary.vehicle).discount) + parts;
+    return Math.max(0, labor - discountOf(vehicleSummary, ss)) + parts;
   };
   // Deposit left (already net of paid jobs) pays Billed work first; whatever remains goes to Completed.
   const depositSplit = splitDepositLeft(
@@ -249,8 +257,7 @@ export const ClientCostBreakdown = ({ costSummary, filter }: ClientCostBreakdown
       const totalAddKey = sessions.reduce((sum, s) => sum + (s.addKeyCost || 0), 0);
       const totalAllKeysLost = sessions.reduce((sum, s) => sum + (s.allKeysLostCost || 0), 0);
       // Per-vehicle discount applies to ALL filtered sessions (incl. billed/paid)
-      const discountableLabor = sessions.reduce((sum, s) => sum + s.laborCost, 0);
-      const totalDiscount = applyLaborDiscount(discountableLabor, vehicleSummary.vehicle).discount;
+      const totalDiscount = discountOf(vehicleSummary, sessions);
       return { ...vehicleSummary, sessions, totalLabor, totalParts, totalCloning, totalProgramming, totalMinHourAdj, totalAddKey, totalAllKeysLost, totalDiscount, vehicleTotal: Math.max(0, totalLabor - totalDiscount) + totalParts };
     })
     .filter(v => v.sessions.length > 0);

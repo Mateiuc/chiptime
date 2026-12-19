@@ -445,6 +445,20 @@ export const DesktopReportsView = ({ tasks, clients, vehicles, settings }: Deskt
     }, 0);
   }, [filteredTasks, taskMetrics, vehicles, tasks, clientsById]);
   const totalParts = useMemo(() => filteredTasks.reduce((s, t) => s + getTaskParts(t), 0), [filteredTasks, taskMetrics]);
+  // Money still to receive, by group (deposit left pays Billed first, then the rest).
+  const owed = useMemo(() => {
+    const fullCost = (t: Task) => getTaskCost(t) + getTaskParts(t);
+    const due = (t: Task) => Math.max(0, fullCost(t) - depositForTask(t, vehicles, tasks, clientsById.get(t.clientId), fullCost));
+    const isOpen = (t: Task) => ['pending', 'in-progress', 'paused', 'completed'].includes(t.status);
+    const active = filteredTasks.filter(t => !t.isHistory && isOpen(t)).reduce((s, t) => s + due(t), 0);
+    const history = filteredTasks.filter(t => t.isHistory && t.status !== 'paid').reduce((s, t) => s + due(t), 0);
+    return { active, history, total: active + unpaidBalance + history };
+  }, [filteredTasks, taskMetrics, vehicles, tasks, clientsById, unpaidBalance]);
+  // Every job this year, any status: labor + services − discount + parts.
+  const thisYear = new Date().getFullYear();
+  const totalYear = useMemo(() => filteredTasks
+    .filter(t => new Date(t.createdAt).getFullYear() === thisYear)
+    .reduce((s, t) => s + getTaskCost(t) + getTaskParts(t), 0), [filteredTasks, taskMetrics, thisYear]);
   const ROW_WINDOW = 200;
   const visibleDetailData = useMemo(
     () => (showAllRows ? detailData : detailData.slice(0, ROW_WINDOW)),
@@ -685,13 +699,28 @@ export const DesktopReportsView = ({ tasks, clients, vehicles, settings }: Deskt
           <Button variant="ghost" size="sm" onClick={resetFilters} className="h-8">
             <RotateCcw className="h-3 w-3 mr-1" /> Reset
           </Button>
-          {unpaidBalance > 0 && (
-            <div className="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-700"
-              title="Billed tasks still owed: labor + services − discount + parts, minus deposit left (deposit pays Billed first).">
-              <span className="text-xs text-amber-700 dark:text-amber-400 font-medium">Unpaid:</span>
-              <span className="text-xs font-bold text-amber-700 dark:text-amber-400">{formatCurrency(unpaidBalance)}</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1.5 px-3 py-1 rounded-lg border bg-green-50 text-green-700 border-green-200 dark:bg-green-950/40 dark:text-green-400 dark:border-green-700" title="Work not billed yet (in progress + completed): labor + services − discount + parts, minus deposit left after Billed.">
+              <span className="text-xs font-medium">Active:</span>
+              <span className="text-xs font-bold">{formatCurrency(owed.active)}</span>
             </div>
-          )}
+            <div className="flex items-center gap-1.5 px-3 py-1 rounded-lg border bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-400 dark:border-amber-700" title="Billed jobs still owed: labor + services − discount + parts, minus deposit left (deposit pays Billed first).">
+              <span className="text-xs font-medium">Billed, to get paid:</span>
+              <span className="text-xs font-bold">{formatCurrency(unpaidBalance)}</span>
+            </div>
+            <div className="flex items-center gap-1.5 px-3 py-1 rounded-lg border bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/40 dark:text-sky-400 dark:border-sky-700" title="Imported History jobs not paid yet.">
+              <span className="text-xs font-medium">History not paid:</span>
+              <span className="text-xs font-bold">{formatCurrency(owed.history)}</span>
+            </div>
+            <div className="flex items-center gap-1.5 px-3 py-1 rounded-lg border bg-red-50 text-red-700 border-red-200 dark:bg-red-950/40 dark:text-red-400 dark:border-red-700" title="Active + Billed, to get paid + History not paid.">
+              <span className="text-xs font-medium">Total to receive:</span>
+              <span className="text-xs font-bold">{formatCurrency(owed.total)}</span>
+            </div>
+            <div className="flex items-center gap-1.5 px-3 py-1 rounded-lg border bg-violet-50 text-violet-700 border-violet-200 dark:bg-violet-950/40 dark:text-violet-400 dark:border-violet-700" title="Every job this year, any status: labor + services − discount + parts.">
+              <span className="text-xs font-medium">Total year {thisYear}:</span>
+              <span className="text-xs font-bold">{formatCurrency(totalYear)}</span>
+            </div>
+          </div>
           <div className="ml-auto flex items-center gap-3 text-sm text-muted-foreground">
             <span><strong className="text-foreground">{filteredTasks.length}</strong> tasks</span>
             <span title="Paid tasks. Labor + services − discount. Parts excluded (pass-through)."><strong className="text-foreground">{formatCurrency(totalRevenue)}</strong> revenue</span>

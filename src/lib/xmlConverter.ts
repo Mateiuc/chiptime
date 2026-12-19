@@ -93,6 +93,7 @@ export const exportToXML = (data: DatabaseExport): string => {
     if (task.activeSessionId) xml += `activeSessionId="${escapeXML(task.activeSessionId)}" `;
     if (task.paidAt) xml += `paidAt="${formatDate(task.paidAt)}" `;
     if (task.depositApplied) xml += `depositApplied="${escapeXML(JSON.stringify(task.depositApplied))}" `;
+    if (task.billingLock) xml += `billingLock="${escapeXML(JSON.stringify(task.billingLock))}" `;
     if (task.diagnosticPdfUrl) xml += `diagnosticPdfUrl="${escapeXML(task.diagnosticPdfUrl)}" `;
     if (task.diagnosticPdfPath) xml += `diagnosticPdfPath="${escapeXML(task.diagnosticPdfPath)}" `;
     if (task.createdBy) xml += `createdBy="${escapeXML(task.createdBy)}" `;
@@ -343,6 +344,16 @@ export const parseXMLString = (xmlText: string): DatabaseExport => {
       if (taskNode.getAttribute('isHistory') === 'true') task.isHistory = true;
       if (taskNode.getAttribute('paidAt')) {
         task.paidAt = new Date(taskNode.getAttribute('paidAt')!);
+      }
+      const billingLock = parseJSONAttr(taskNode, 'billingLock');
+      if (billingLock && billingLock.rates) {
+        const r = billingLock.rates;
+        const n = (x: any) => (typeof x === 'number' && isFinite(x) ? x : 0);
+        task.billingLock = {
+          rates: { hourly: n(r.hourly), cloning: n(r.cloning), programming: n(r.programming), addKey: n(r.addKey), allKeysLost: n(r.allKeysLost) },
+          discount: n(billingLock.discount),
+          at: new Date(billingLock.at || task.createdAt),
+        };
       }
       const depositApplied = parseJSONAttr(taskNode, 'depositApplied');
       if (depositApplied) {

@@ -22,6 +22,7 @@ import { getVehicleColorScheme } from '@/lib/vehicleColors';
 import { contactsService } from '@/services/contactsService';
 import { syncPortalToCloud } from '@/lib/clientPortalUtils';
 import { calcPeriodCost } from '@/lib/formatTime';
+import { makeBillingLock } from '@/lib/billing';
 import { getCurrentUserId } from '@/lib/currentUser';
 import { applyDepositOnPaid } from '@/lib/deposit';
 import { buildPauseUpdatesForRunningTasks, buildSingleRunnerHealUpdates } from '@/lib/timerControl';
@@ -449,12 +450,14 @@ const Index = () => {
     const client = task ? clients.find(c => c.id === task.clientId) : null;
     // Phase 2: marking billed is a pure status flip. Totals are always
     // computed live by `computeTaskTotal` (or via task.importedSalary).
-    updateTask(taskId, { status: 'billed' });
+    // Lock the price now: later rate / discount changes never change a Billed or Paid job.
+    const billingLock = task ? makeBillingLock(task, vehicles, tasks, client || null, settings) : undefined;
+    updateTask(taskId, { status: 'billed', billingLock });
     toast({ title: 'Task Marked as Billed' });
 
     if (client) {
       const updatedTasks = tasks.map(t =>
-        t.id === taskId ? { ...t, status: 'billed' as const } : t
+        t.id === taskId ? { ...t, status: 'billed' as const, billingLock } : t
       );
       syncPortalToCloud(client, vehicles, updatedTasks, settings.defaultHourlyRate, settings.defaultCloningRate, settings.defaultProgrammingRate, settings.defaultAddKeyRate, settings.defaultAllKeysLostRate, settings.paymentLink, settings.paymentLabel, settings.paymentMethods, client.portalLogoUrl || settings.portalLogoUrl, client.portalBgColor || settings.portalBgColor, client.portalBusinessName || settings.portalBusinessName, client.portalBgImageUrl || settings.portalBgImageUrl)
         .then(result => {
@@ -471,13 +474,15 @@ const Index = () => {
     const depositApplied = task
       ? applyDepositOnPaid(task, vehicles, clientTasks, client, settings)
       : undefined;
-    updateTask(taskId, { status: 'paid', paidAt: depositApplied?.at || new Date(), depositApplied });
+    // Keep the lock taken at Billed; lock now if it was never billed.
+    const billingLock = task ? (task.billingLock || makeBillingLock(task, vehicles, tasks, client, settings)) : undefined;
+    updateTask(taskId, { status: 'paid', paidAt: depositApplied?.at || new Date(), depositApplied, billingLock });
     toast({ title: 'Payment Recorded' });
 
     // Sync portal so client sees updated status immediately
     if (client) {
       const updatedTasks = tasks.map(t =>
-        t.id === taskId ? { ...t, status: 'paid' as const } : t
+        t.id === taskId ? { ...t, status: 'paid' as const, billingLock } : t
       );
       syncPortalToCloud(client, vehicles, updatedTasks, settings.defaultHourlyRate, settings.defaultCloningRate, settings.defaultProgrammingRate, settings.defaultAddKeyRate, settings.defaultAllKeysLostRate, settings.paymentLink, settings.paymentLabel, settings.paymentMethods, client.portalLogoUrl || settings.portalLogoUrl, client.portalBgColor || settings.portalBgColor, client.portalBusinessName || settings.portalBusinessName, client.portalBgImageUrl || settings.portalBgImageUrl)
         .then(result => {

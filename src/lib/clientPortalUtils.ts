@@ -1,6 +1,5 @@
 import { Client, Vehicle, Task, TaskStatus, Part, SessionJob, PaymentMethod, Settings } from '@/types';
-import { applyLaborDiscount } from '@/lib/discount';
-import { computeSessionLaborDetails, computeSessionParts } from '@/lib/billing';
+import { computeSessionLaborDetails, computeSessionParts, ratesClientFor, isLocked, discountForOpenPool } from '@/lib/billing';
 import { remainingClientDeposit, remainingVehicleDeposit } from '@/lib/deposit';
 
 export const PORTAL_BASE_URL =
@@ -29,6 +28,7 @@ export interface SessionCostDetail {
   periods: { start: Date; end: Date }[];
   imported?: boolean; // synthetic row representing an XLS-imported task total
   history?: boolean; // old job imported with Import XLS: shown only in the portal History tab
+  locked?: boolean; // Billed / Paid job with a price lock: laborDiscount is its locked discount
 }
 
 export interface VehicleCostSummary {
@@ -94,6 +94,7 @@ interface SlimSession {
   ld?: number; // labor discount applied to this session
   imp?: 1; // imported (XLS) — flag for the portal badge
   hi?: 1; // History job (Import XLS)
+  lk?: 1; // price-locked (Billed / Paid): ld is the locked discount
   jbs?: { n: string; pr: number; ds?: string }[]; // fixed-price jobs
 }
 
@@ -192,7 +193,8 @@ export function calculateClientCosts(
     let totalAllKeysLost = 0;
     let totalMinHourAdj = 0;
     let totalDiscount = 0;
-    let unbilledLabor = 0; // labor eligible for the per-vehicle discount
+    let unbilledLabor = 0; // labor eligible for the per-vehicle discount (open work only)
+    let lockedDiscountSum = 0; // discounts locked on Billed / Paid jobs
     
     const sessions: SessionCostDetail[] = [];
 
@@ -204,7 +206,9 @@ export function calculateClientCosts(
       // not change its total.
       if (task.importedSalary != null && task.importedSalary > 0) {
         const v = task.importedSalary;
-        unbilledLabor += v;
+        const lockedDisc = isLocked(task) ? Math.min(task.billingLock!.discount || 0, v) : 0;
+        if (isLocked(task)) lockedDiscountSum += lockedDisc;
+        else unbilledLabor += v;
         totalLabor += v;
         const lastSession = task.sessions && task.sessions.length > 0
           ? task.sessions[task.sessions.length - 1]
@@ -218,7 +222,7 @@ export function calculateClientCosts(
           date,
           duration: (task.sessions || []).reduce((s, ss) => s + ss.periods.reduce((p, pp) => p + pp.duration, 0), 0),
           laborCost: v,
-          laborDiscount: 0,
+          laborDiscount: lockedDisc,
           cloningCost: 0,
           programmingCost: 0,
           addKeyCost: 0,
@@ -232,14 +236,24 @@ export function calculateClientCosts(
           periods: [],
           imported: true,
           history: task.isHistory || undefined,
+          locked: isLocked(task) || undefined,
         });
         return;
       }
 
       let diagnosticShown = false;
+      const taskLocked = isLocked(task);
+      const rc = ratesClientFor(task, client);
+      // Locked job: its locked discount sits on its first session.
+      let lockedLeft = 0;
+      if (taskLocked) {
+        const pool = task.sessions.reduce((sum, ss) => sum + computeSessionLaborDetails(ss, rc, settingsForBilling).total, 0);
+        lockedLeft = Math.min(task.billingLock!.discount || 0, pool);
+        lockedDiscountSum += lockedLeft;
+      }
       task.sessions.forEach((session) => {
         const duration = session.periods.reduce((sum, p) => sum + p.duration, 0);
-        const d = computeSessionLaborDetails(session, client, settingsForBilling);
+        const d = computeSessionLaborDetails(session, rc, settingsForBilling);
         const minHourAdj = d.minHourAdj;
         const sessionCloningCost = d.cloning;
         const sessionProgrammingCost = d.programming;
@@ -252,8 +266,9 @@ export function calculateClientCosts(
         const laborCost = d.total;
         const sessionPartsCost = computeSessionParts(session);
 
-        const sessionDiscount = 0;
-        unbilledLabor += laborCost;
+        const sessionDiscount = taskLocked ? lockedLeft : 0;
+        lockedLeft = 0;
+        if (!taskLocked) unbilledLabor += laborCost;
 
         totalLabor += laborCost;
         totalParts += sessionPartsCost;
@@ -303,13 +318,14 @@ export function calculateClientCosts(
           diagnosticPdfUrl: showDiagnostic ? (task.diagnosticPdfPath || task.diagnosticPdfUrl) : undefined,
           periods: session.periods.map(p => ({ start: new Date(p.startTime), end: new Date(p.endTime) })),
           history: task.isHistory || undefined,
+          locked: taskLocked || undefined,
         });
       });
     });
 
     // Compute the per-vehicle discount once, against total un-billed labor.
-    const { discount: vehicleDiscount } = applyLaborDiscount(unbilledLabor, vehicle);
-    totalDiscount = vehicleDiscount;
+    // Open work gets what the car discount has left; locked jobs keep theirs.
+    totalDiscount = discountForOpenPool(unbilledLabor, vehicle, lockedDiscountSum) + lockedDiscountSum;
 
     grandTotalLabor += totalLabor;
     grandTotalParts += totalParts;
@@ -387,6 +403,7 @@ function slimDown(data: ClientCostSummary): SlimPayload {
         ld: s.laborDiscount > 0 ? Math.round(s.laborDiscount * 100) / 100 : undefined,
         imp: s.imported ? 1 : undefined,
         hi: s.history ? 1 : undefined,
+        lk: s.locked ? 1 : undefined,
         jbs: (s.jobs && s.jobs.length > 0)
           ? s.jobs.map(j => ({ n: j.name || '', pr: Math.round((j.price || 0) * 100) / 100, ds: j.description || undefined }))
           : undefined,
@@ -460,6 +477,7 @@ export function inflateSlimPayload(slim: SlimPayload): ClientCostSummary {
         periods: (ss.pds || []).map(([s, e]) => ({ start: new Date(s * 1000), end: new Date(e * 1000) })),
         imported: ss.imp ? true : undefined,
         history: ss.hi ? true : undefined,
+        locked: ss.lk ? true : undefined,
         jobs: ss.jbs ? ss.jbs.map((j, i) => ({ id: `job-restore-${i}`, name: j.n, price: j.pr, description: j.ds })) : undefined,
       })),
       totalLabor: sv.tl,

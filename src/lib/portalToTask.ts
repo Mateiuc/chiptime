@@ -100,6 +100,18 @@ export function vehicleSummaryToTaskBundle(vehicleSummary: VehicleCostSummary, c
     needsFollowUp: false,
     sessions,
     createdAt: sessions[0]?.createdAt || new Date(),
+    // The car's discount exactly as the portal shows it (locked jobs keep theirs).
+    billingLock: {
+      rates: {
+        hourly: rates.hourly || 0,
+        cloning: rates.maxCloning || 0,
+        programming: rates.maxProgramming || 0,
+        addKey: rates.maxAddKey || 0,
+        allKeysLost: rates.maxAllKeysLost || 0,
+      },
+      discount: vehicleSummary.totalDiscount || 0,
+      at: new Date(),
+    },
   };
 
   const client: Client = {

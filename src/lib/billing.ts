@@ -1,4 +1,4 @@
-import type { Client, Settings, Task, Vehicle, WorkSession } from '@/types';
+import type { BillingLock, Client, Settings, Task, Vehicle, WorkSession } from '@/types';
 import { calcPeriodCost } from '@/lib/formatTime';
 import { applyLaborDiscount } from '@/lib/discount';
 
@@ -8,7 +8,9 @@ import { applyLaborDiscount } from '@/lib/discount';
  * - `task.importedSalary` (XLS-imported tasks) short-circuits `computeTaskTotal`:
  *   the task's labor equals the imported value, parts/services on the task
  *   are not billed. The amber "Imported" badge surfaces this in the UI.
- * - `task.billedAmount` no longer exists (Phase 2 removed it).
+ * - Billed / Paid tasks carry `task.billingLock` (rates + car discount taken
+ *   when marked Billed). While Billed or Paid, their money uses the lock, so
+ *   later rate / discount changes never change an old job.
  * - Status (pending / billed / paid) does not branch the calculation. Every
  *   surface (desktop dashboard, mobile task card, client portal) routes
  *   through these helpers so totals are always consistent.
@@ -71,7 +73,26 @@ export function ceilDollars(amount: number): number {
   return Math.ceil(amount);
 }
 
+/** True when the task's money must use its price lock (Billed or Paid). */
+export function isLocked(task: Task): boolean {
+  return !!task.billingLock && (task.status === 'billed' || task.status === 'paid');
+}
+
+type LockedClient = Client & { __lockedRates?: BillingLock['rates'] };
+
+/**
+ * The client to price a task with: for a locked task, the client carries the
+ * locked rates (resolveRates then uses them instead of client / Settings).
+ * Every per-task caller of computeSessionLaborDetails must go through this.
+ */
+export function ratesClientFor(task: Task, client: Client | null | undefined): Client | null | undefined {
+  if (!isLocked(task)) return client;
+  return { ...(client || ({} as Client)), __lockedRates: task.billingLock!.rates } as LockedClient;
+}
+
 export function resolveRates(client: Client | null | undefined, settings: Settings) {
+  const locked = (client as LockedClient | null | undefined)?.__lockedRates;
+  if (locked) return { ...locked };
   return {
     hourly: num(client?.hourlyRate) || num(settings.defaultHourlyRate),
     cloning: num(client?.cloningRate) || num(settings.defaultCloningRate),
@@ -113,8 +134,9 @@ export function computeSessionLaborDetails(
   // Per-session min-hour bump only applies when no period-level flag exists.
   const sessionDur = (session.periods || []).reduce((s, p) => s + p.duration, 0);
   const hasPeriodFlags = (session.periods || []).some(p => p.chargeMinimumHour);
+  // Under 1 hour and flagged: the session costs exactly 1 hour, never more.
   const minHourAdj = (!hasPeriodFlags && session.chargeMinimumHour && sessionDur < 3600)
-    ? Math.ceil(((3600 - sessionDur) / 3600) * r.hourly)
+    ? Math.max(0, Math.ceil(r.hourly) - baseLabor)
     : 0;
 
   const cloning = (session.isCloning && r.cloning > 0) ? r.cloning : 0;
@@ -156,8 +178,9 @@ export function computeTaskTotal(
   let labor = 0;
   let services = 0;
   let parts = 0;
+  const rc = ratesClientFor(task, client);
   for (const session of task.sessions || []) {
-    const sl = computeSessionLabor(session, client, settings);
+    const sl = computeSessionLabor(session, rc, settings);
     labor += sl.labor;
     services += sl.services;
     parts += computeSessionParts(session);
@@ -195,13 +218,27 @@ export function computeTaskTotalAllocated(
 ): TaskTotalAllocated {
   const t = computeTaskTotal(task, client, settings);
   const taskPool = t.labor + t.services;
-  const vehiclePool = allVehicleTasks.reduce((s, vt) => {
-    const x = computeTaskTotal(vt, client, settings);
-    return s + x.labor + x.services;
-  }, 0);
-  const vehicleDiscount = applyLaborDiscount(vehiclePool, vehicle || undefined).discount;
-  const share = vehiclePool > 0 ? taskPool / vehiclePool : 0;
-  const taskDiscount = ceilDollars(vehicleDiscount * share);
+  let taskDiscount: number;
+  if (isLocked(task)) {
+    // Locked (Billed / Paid): the discount given when it was billed.
+    taskDiscount = Math.min(task.billingLock!.discount || 0, Math.max(0, taskPool));
+  } else {
+    // Open work shares what the car discount has left after locked jobs.
+    const others = allVehicleTasks.some(vt => vt.id === task.id) ? allVehicleTasks : [...allVehicleTasks, task];
+    let unlockedPool = 0;
+    let lockedDiscount = 0;
+    for (const vt of others) {
+      if (vt.id !== task.id && isLocked(vt)) {
+        lockedDiscount += vt.billingLock!.discount || 0;
+      } else {
+        const x = vt.id === task.id ? t : computeTaskTotal(vt, client, settings);
+        unlockedPool += x.labor + x.services;
+      }
+    }
+    const vehicleDiscount = discountForOpenPool(unlockedPool, vehicle, lockedDiscount);
+    const share = unlockedPool > 0 ? taskPool / unlockedPool : 0;
+    taskDiscount = ceilDollars(vehicleDiscount * share);
+  }
   return {
     labor: t.labor,
     services: t.services,
@@ -209,6 +246,36 @@ export function computeTaskTotalAllocated(
     discount: taskDiscount,
     total: Math.max(0, taskPool - taskDiscount) + t.parts,
   };
+}
+
+/**
+ * Car discount for open (not locked) work. Percent applies to the open pool;
+ * a fixed dollar discount only gives what locked jobs have not used yet.
+ */
+export function discountForOpenPool(pool: number, vehicle: Vehicle | null | undefined, lockedDiscount: number): number {
+  if (!vehicle || vehicle.discountType !== 'fixed' || lockedDiscount <= 0) {
+    return applyLaborDiscount(pool, vehicle || undefined).discount;
+  }
+  const left = Math.max(0, (vehicle.discountValue || 0) - lockedDiscount);
+  return applyLaborDiscount(pool, { ...vehicle, discountValue: left }).discount;
+}
+
+/**
+ * The price lock to store when a task is marked Billed (or Paid with no
+ * lock): today's rates and the car-discount dollars this task gets today.
+ */
+export function makeBillingLock(
+  task: Task,
+  vehicles: Vehicle[],
+  allTasks: Task[],
+  client: Client | null | undefined,
+  settings: Settings
+): BillingLock {
+  const open: Task = { ...task, billingLock: undefined };
+  const vehicle = vehicles.find(v => v.id === task.vehicleId);
+  const vehicleTasks = allTasks.filter(t => t.vehicleId === task.vehicleId).map(t => (t.id === task.id ? open : t));
+  const a = computeTaskTotalAllocated(open, vehicle, vehicleTasks, client, settings);
+  return { rates: resolveRates(client, settings), discount: a.discount, at: new Date() };
 }
 
 export function computeVehicleTotal(
@@ -220,14 +287,18 @@ export function computeVehicleTotal(
   let labor = 0;
   let services = 0;
   let parts = 0;
+  let openPool = 0;
+  let lockedDiscount = 0;
   for (const task of vehicleTasks) {
     const t = computeTaskTotal(task, client, settings);
     labor += t.labor;
     services += t.services;
     parts += t.parts;
+    if (isLocked(task)) lockedDiscount += Math.min(task.billingLock!.discount || 0, Math.max(0, t.labor + t.services));
+    else openPool += t.labor + t.services;
   }
-  const rawDiscount = applyLaborDiscount(labor + services, vehicle || undefined).discount;
-  const discount = ceilDollars(rawDiscount);
+  const rawDiscount = discountForOpenPool(openPool, vehicle, lockedDiscount);
+  const discount = ceilDollars(rawDiscount) + lockedDiscount;
   const total = Math.max(0, labor + services - discount) + parts;
   return { labor, services, parts, discount, total };
 }
@@ -271,7 +342,7 @@ export function previewSessionLabor(
   }
   const base = Math.ceil((Math.round(durationSec / 60) / 60) * hourly);
   if (!periodMinHour && sessionMinHour && durationSec < 3600) {
-    return base + Math.ceil(((3600 - durationSec) / 3600) * hourly);
+    return Math.max(base, ceilDollars(hourly));
   }
   return base;
 }

@@ -21,6 +21,7 @@ import { formatCurrency } from '@/lib/formatTime';
 import { applyLaborDiscount } from '@/lib/discount';
 import { stripDiacritics } from '@/lib/pdfUtils';
 import { computeSessionLaborDetails, computeSessionParts, ceilDollars, resolveRates, ratesClientFor, isLocked } from '@/lib/billing';
+import { buildTimelineDays, drawTimeline, timelineCapacity } from '@/lib/billTimeline';
 import { photoStorageService } from '@/services/photoStorageService';
 import {
   paintBillBackground,
@@ -161,6 +162,8 @@ const COL3_X = 190.9;
 const TIME_COL_WIDTH = 14; // mm — reserved width for right-aligned TIME values
 const COL1_WIDTH = COL2_X - COL1_X - TIME_COL_WIDTH - 2; // = 114
 const TOTALS_ANCHOR_Y = 240;       // mm — bottom-right anchor on last/single page
+const TIMELINE_BOTTOM = TOTALS_ANCHOR_Y - 8; // mm — clears the first totals line
+const TIMELINE_GAP = 2;             // mm — below the last row (rows already end with padding)
 const TOTALS_LABEL_X = 130;        // mm — totals labels start
 const TOTALS_VALUE_X = COL3_X;     // mm — totals values right-align
 const TABLE_TOP = 66;
@@ -356,6 +359,8 @@ export async function renderBillPdf(opts: RenderBillOptions): Promise<jsPDF> {
   };
 
   const cursor = { yPos: 0 };
+  const timelineDays = buildTimelineDays(task);
+  let timelineLeft = timelineDays;
 
   // Dotted leader between label end and value start; leaves ~2mm gutters.
   const drawDottedLeader = (labelEndX: number, valueStartX: number, y: number) => {
@@ -455,6 +460,14 @@ export async function renderBillPdf(opts: RenderBillOptions): Promise<jsPDF> {
     for (const m of page.rows) drawMeasured(m);
 
     if (page.totalsHere) {
+      // Workday timeline between the last row and the TOTAL, which never moves.
+      const timelineTop = page.rows.length > 0 ? cursor.yPos + TIMELINE_GAP : safeTop(page.role);
+      const count = Math.min(timelineLeft.length, timelineCapacity(TIMELINE_BOTTOM - timelineTop));
+      if (count > 0) {
+        drawTimeline(doc, timelineLeft.slice(0, count), timelineDays, timelineTop, TIMELINE_BOTTOM);
+        timelineLeft = timelineLeft.slice(count);
+      }
+
       // Anchor totals to bottom-right of last/single page (do NOT advance content cursor).
       let yPos = TOTALS_ANCHOR_Y;
       const totalX = TOTALS_LABEL_X;
@@ -506,188 +519,27 @@ export async function renderBillPdf(opts: RenderBillOptions): Promise<jsPDF> {
   }
 
   // Photo pages.
-  await renderPhotoPages(doc, task);
+  const photosEndY = await renderPhotoPages(doc, task);
 
-  // Daily time chart page.
-  renderDailyTimeChart(doc, task);
+  // Only a very long job has days left here. Use the space under the photos
+  // first, then continue on extra pages.
+  let top = photosEndY ?? Infinity;
+  const bottom = safeBottom('middle');
+  while (timelineLeft.length > 0) {
+    const count = timelineCapacity(bottom - top);
+    if (count > 0) {
+      drawTimeline(doc, timelineLeft.slice(0, count), timelineDays, top, bottom);
+      timelineLeft = timelineLeft.slice(count);
+    }
+    if (timelineLeft.length > 0) {
+      doc.addPage();
+      paintBillBackground(doc, 'middle');
+      top = safeTop('middle');
+    }
+  }
 
   return doc;
 }
-
-// ---------- Daily time chart ----------
-
-const formatHm = (seconds: number): string => {
-  const totalMinutes = Math.round(seconds / 60);
-  const h = Math.floor(totalMinutes / 60);
-  const m = totalMinutes % 60;
-  if (h === 0) return `${m}m`;
-  if (m === 0) return `${h}h`;
-  return `${h}h ${m}m`;
-};
-
-const PERIOD_COLORS: [number, number, number][] = [
-  [128, 0, 128],   // brand purple
-  [37, 99, 235],   // blue
-  [22, 163, 74],   // green
-  [234, 88, 12],   // orange
-  [220, 38, 38],   // red
-  [202, 138, 4],   // amber
-  [13, 148, 136],  // teal
-  [219, 39, 119],  // pink
-];
-
-function renderDailyTimeChart(doc: jsPDF, task: Task): void {
-  // Collect all periods with a global index (for stable per-period color).
-  type FlatPeriod = { start: Date; seconds: number; globalIdx: number };
-  const flat: FlatPeriod[] = [];
-  let g = 0;
-  (task.sessions || []).forEach((session) => {
-    (session.periods || []).forEach((p) => {
-      const start = p.startTime instanceof Date ? p.startTime : new Date(p.startTime);
-      const dur = p.duration || 0;
-      if (isNaN(start.getTime()) || dur <= 0) { g++; return; }
-      flat.push({ start, seconds: dur, globalIdx: g });
-      g++;
-    });
-  });
-  if (flat.length === 0) return;
-
-  // Bucket by local calendar day, preserving chronological order per day.
-  const buckets = new Map<string, { date: Date; periods: FlatPeriod[] }>();
-  flat.forEach((fp) => {
-    const key = `${fp.start.getFullYear()}-${String(fp.start.getMonth() + 1).padStart(2, '0')}-${String(fp.start.getDate()).padStart(2, '0')}`;
-    let bucket = buckets.get(key);
-    if (!bucket) {
-      bucket = { date: new Date(fp.start.getFullYear(), fp.start.getMonth(), fp.start.getDate()), periods: [] };
-      buckets.set(key, bucket);
-    }
-    bucket.periods.push(fp);
-  });
-
-  const days = Array.from(buckets.values())
-    .map((b) => ({
-      date: b.date,
-      periods: b.periods.slice().sort((a, b) => a.start.getTime() - b.start.getTime()),
-      seconds: b.periods.reduce((s, p) => s + p.seconds, 0),
-    }))
-    .filter((d) => d.seconds > 0)
-    .sort((a, b) => a.date.getTime() - b.date.getTime());
-  if (days.length === 0) return;
-
-  doc.addPage();
-  paintBillBackground(doc, 'middle');
-
-  // Title.
-  let y = safeTop('middle');
-  doc.setFontSize(16);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(128, 0, 128);
-  doc.text('Time Worked per Day', PAGE_CENTER_X_MM, y, { align: 'center' });
-  doc.setTextColor(0, 0, 0);
-  y += 10;
-
-  // Chart area.
-  const chartLeft = LEFT_MARGIN_MM + 14;
-  const chartRight = RIGHT_MARGIN_MM - 2;
-  const chartTop = y + 4;
-  const chartBottom = safeBottom('middle') - 24;
-  const chartWidth = chartRight - chartLeft;
-  const chartHeight = chartBottom - chartTop;
-
-  // Y scale.
-  const maxSec = Math.max(...days.map((d) => d.seconds));
-  const maxHours = Math.max(0.5, Math.ceil((maxSec / 3600) * 2) / 2);
-  const ySteps = 4;
-
-  // Gridlines + Y labels.
-  doc.setFontSize(8);
-  doc.setFont('helvetica', 'normal');
-  doc.setTextColor(120, 120, 120);
-  doc.setDrawColor(220, 220, 220);
-  doc.setLineWidth(0.2);
-  for (let i = 0; i <= ySteps; i++) {
-    const frac = i / ySteps;
-    const yy = chartBottom - frac * chartHeight;
-    doc.line(chartLeft, yy, chartRight, yy);
-    const hoursLabel = (maxHours * frac).toFixed(maxHours < 2 ? 2 : 1).replace(/\.?0+$/, '') || '0';
-    doc.text(`${hoursLabel}h`, chartLeft - 2, yy + 1.2, { align: 'right' });
-  }
-
-  // Axes.
-  doc.setDrawColor(0, 0, 0);
-  doc.setLineWidth(0.4);
-  doc.line(chartLeft, chartTop, chartLeft, chartBottom);
-  doc.line(chartLeft, chartBottom, chartRight, chartBottom);
-
-  // Stacked bars.
-  const slotW = chartWidth / days.length;
-  const barW = slotW * 0.7;
-  const barOffset = (slotW - barW) / 2;
-  const rotate = days.length > 8;
-
-  days.forEach((d, i) => {
-    const slotX = chartLeft + i * slotW;
-    const bx = slotX + barOffset;
-    const hFrac = (d.seconds / 3600) / maxHours;
-    const bh = Math.max(0.6, hFrac * chartHeight);
-    const by = chartBottom - bh;
-
-    // Draw period segments from bottom up.
-    let segBottom = chartBottom;
-    d.periods.forEach((p, idx) => {
-      const segH = (p.seconds / d.seconds) * bh;
-      const segY = segBottom - segH;
-      const [r, gg, b] = PERIOD_COLORS[p.globalIdx % PERIOD_COLORS.length];
-      doc.setFillColor(r, gg, b);
-      doc.rect(bx, segY, barW, segH, 'F');
-      // White separator above this segment (skip top-most segment).
-      if (idx < d.periods.length - 1) {
-        doc.setDrawColor(255, 255, 255);
-        doc.setLineWidth(0.3);
-        doc.line(bx, segY, bx + barW, segY);
-      }
-      segBottom = segY;
-    });
-
-    // Outline.
-    doc.setDrawColor(0, 0, 0);
-    doc.setLineWidth(0.2);
-    doc.rect(bx, by, barW, bh, 'S');
-
-    // Value label above bar.
-    doc.setFontSize(8);
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(0, 0, 0);
-    doc.text(formatHm(d.seconds), bx + barW / 2, by - 1.5, { align: 'center' });
-
-    // X-axis date label.
-    const dateLabel = `${String(d.date.getDate()).padStart(2, '0')}/${String(d.date.getMonth() + 1).padStart(2, '0')}`;
-    doc.setFontSize(8);
-    doc.setFont('helvetica', 'normal');
-    doc.setTextColor(60, 60, 60);
-    const lx = slotX + slotW / 2;
-    const ly = chartBottom + 4;
-    if (rotate) {
-      doc.text(dateLabel, lx, ly + 2, { align: 'right', angle: 45 });
-    } else {
-      doc.text(dateLabel, lx, ly + 2, { align: 'center' });
-    }
-  });
-
-
-  // Summary footer.
-  const totalSec = days.reduce((s, d) => s + d.seconds, 0);
-  doc.setFontSize(10);
-  doc.setFont('helvetica', 'bold');
-  doc.setTextColor(0, 0, 0);
-  doc.text(
-    `Total: ${formatHm(totalSec)} across ${days.length} day${days.length === 1 ? '' : 's'}`,
-    PAGE_CENTER_X_MM,
-    chartBottom + 18,
-    { align: 'center' },
-  );
-}
-
 
 // ---------- Photo pages ----------
 
@@ -723,14 +575,15 @@ async function fetchUrlAsBase64(url: string): Promise<string> {
   });
 }
 
-async function renderPhotoPages(doc: jsPDF, task: Task): Promise<void> {
+/** Returns where free space starts under the last photo row, or null when no photos were drawn. */
+async function renderPhotoPages(doc: jsPDF, task: Task): Promise<number | null> {
   const allPhotos: Array<{ photo: SessionPhoto; sessionNum: number }> = [];
   (task.sessions || []).forEach((session, idx) => {
     (session.photos || []).forEach((photo) => {
       allPhotos.push({ photo, sessionNum: idx + 1 });
     });
   });
-  if (allPhotos.length === 0) return;
+  if (allPhotos.length === 0) return null;
 
   // Local IndexedDB / filesystem photos.
   const filePaths = allPhotos.map((it) => it.photo.filePath).filter((p): p is string => !!p);
@@ -800,7 +653,7 @@ async function renderPhotoPages(doc: jsPDF, task: Task): Promise<void> {
   } else {
     console.info(`[bill] photos: ${ok.length} ok of ${resolved.length}`);
   }
-  if (ok.length === 0) return; // omit entire section
+  if (ok.length === 0) return null; // omit entire section
 
   // Render: middle-page background (logo only), two-column grid.
   const PHOTO_TOP = safeTop('middle');
@@ -847,4 +700,5 @@ async function renderPhotoPages(doc: jsPDF, task: Task): Promise<void> {
       y += colHeight + rowGap;
     }
   }
+  return colIdx === 0 ? y : y + colHeight + rowGap;
 }

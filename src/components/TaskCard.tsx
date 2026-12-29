@@ -494,7 +494,7 @@ export const TaskCard = ({
           pdfUri: fileUri.uri,
           clientName: cName,
           vehicleInfo: vInfo,
-          totalAmount: formatCurrency(taskDeposit > 0 ? Math.max(0, total - taskDeposit) : total),
+          totalAmount: formatCurrency(total), // deposit already subtracted in generateBillingPDF
           clientPhone: cPhone,
         });
         setShowShareDialog(true);
@@ -526,7 +526,7 @@ export const TaskCard = ({
         pdfUri: '',
         clientName: cName,
         vehicleInfo: vInfo,
-        totalAmount: formatCurrency(taskDeposit > 0 ? Math.max(0, total - taskDeposit) : total),
+        totalAmount: formatCurrency(total), // deposit already subtracted in generateBillingPDF
         clientPhone: cPhone,
       });
       setShowShareDialog(true);
@@ -1139,17 +1139,18 @@ export const TaskCard = ({
         </AlertDialogContent>
       </AlertDialog>
 
-      <ShareBillDialog
+      {/* Mounted only once the bill data exists: the dialog writes its message when it first opens. */}
+      {billShareData && <ShareBillDialog
         open={showShareDialog}
         onClose={() => {
           setShowShareDialog(false);
           setBillShareData(null);
         }}
-        clientName={billShareData?.clientName || ''}
-        clientPhone={billShareData?.clientPhone}
-        vehicleInfo={billShareData?.vehicleInfo || ''}
-        totalAmount={billShareData?.totalAmount || ''}
+        clientName={billShareData.clientName}
+        clientPhone={billShareData.clientPhone}
+        vehicleInfo={billShareData.vehicleInfo}
+        totalAmount={billShareData.totalAmount}
         onShare={handleShareBill}
-      />
+      />}
     </Card>;
 };

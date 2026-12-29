@@ -43,7 +43,7 @@ export default function BillTimelinePreview() {
         <div className="overflow-hidden border-2 border-border bg-white shadow-lg">
           <svg viewBox="0 0 768 994" role="img" aria-labelledby="bill-preview-title" aria-describedby="bill-preview-description" className="block h-auto w-full" style={{ color: '#171717', fontFamily: 'Arial, Helvetica, sans-serif' }}>
             <title id="bill-preview-title">{multiDay ? 'Three-day' : 'One-day'} sample bill with compact workday timeline</title>
-            <desc id="bill-preview-description">Sample client and charges. The timeline sits below the total on the same bill page. Colored blocks show work, empty gaps show pauses.</desc>
+            <desc id="bill-preview-description">Sample client and charges. The timeline sits above the unchanged bottom-right total on the same bill page. Colored blocks show work, empty gaps show pauses.</desc>
             <image href={billBackground} x="0" y="0" width="768" height="994" />
             <g fill="currentColor">
               <text x="71" y="174" fontSize="18" fontWeight="bold" fill="#800080">Bill to:</text>
@@ -58,9 +58,8 @@ export default function BillTimelinePreview() {
               <text x="557" y="298" textAnchor="end" fontSize="13">{totalTime}</text>
               <text x="697" y="298" textAnchor="end" fontSize="13">{amount}</text>
               <text x="71" y="320" fontSize="11" fill="#555">Labor · Sample rate: $90.00/hour</text>
-              <path d="M71 342 H697" stroke="#171717" strokeWidth="1" />
-              <text x="71" y="369" fontSize="16" fontWeight="bold">TOTAL</text>
-              <text x="697" y="369" textAnchor="end" fontSize="18" fontWeight="bold">{amount}</text>
+              <text x="462.44" y="853.83" fontSize="20.08" fontWeight="bold">TOTAL:</text>
+              <text x="686.19" y="853.83" textAnchor="end" fontSize="20.08" fontWeight="bold">{amount}</text>
               <path d="M71 399 H697" stroke="#800080" strokeWidth="1.5" />
               <text x="71" y="424" fontSize="14" fontWeight="bold" fill="#800080">Workday Timeline</text>
               <text x="697" y="424" textAnchor="end" fontSize="11" fontWeight="bold">{totalTime} across {days.length} {days.length === 1 ? 'day' : 'days'}</text>
@@ -85,7 +84,7 @@ export default function BillTimelinePreview() {
             </g>
           </svg>
         </div>
-        <p className="mt-4 text-sm text-muted-foreground">Illustrative customer, hours, and prices. Purple blocks show actual work periods; the timeline stays compact, below the total.</p>
+        <p className="mt-4 text-sm text-muted-foreground">Illustrative customer, hours, and prices. Purple blocks show actual work periods; the timeline stays compact, above the total. TOTAL keeps its current bottom-right position.</p>
       </div>
     </main>
   );

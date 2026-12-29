@@ -11,6 +11,7 @@ import ClientPortal from "./pages/ClientPortal";
 import DesktopDashboard from "./pages/DesktopDashboard";
 import Auth from "./pages/Auth";
 import OAuthConsent from "./pages/OAuthConsent";
+import BillTimelinePreview from "./pages/BillTimelinePreview";
 import { AuthProvider, useAuth } from "@/contexts/AuthContext";
 import { Loader2 } from "lucide-react";
 
@@ -42,6 +43,7 @@ const App = () => (
             <Routes>
               {/* Public auth */}
               <Route path="/auth" element={<Auth />} />
+              <Route path="/bill-timeline-preview" element={<BillTimelinePreview />} />
 
               {/* Managed OAuth consent screen (external MCP clients) */}
               <Route path="/.lovable/oauth/consent" element={<OAuthConsent />} />

@@ -21,3 +21,9 @@
 - [x] Team membership checks: signed-in and about yourself only
 - [x] Paid only by owners and admins (screens and saved data)
 - [x] Wrong client-page PIN tries counted per visitor address
+
+## Gmail diagnostic import
+- [ ] Connect Gmail (user authorization required)
+- [ ] Desktop-only Sync inbox and editable sender in Settings
+- [ ] Read VIN inside PDFs, match latest job and replace diagnostic attachment
+- [ ] Persist processed and unmatched reports; test imports and access controls

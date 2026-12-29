@@ -7,6 +7,7 @@ const BASE = 'https://connector-gateway.lovable.dev/google_mail';
 const MAX_BYTES = 25 * 1024 * 1024;
 const Request = z.discriminatedUnion('action', [
   z.object({ action: z.literal('config') }),
+  z.object({ action: z.literal('connection') }),
   z.object({ action: z.literal('sender'), sender: z.string().trim().email().max(254) }),
   z.object({ action: z.literal('page'), pageToken: z.string().max(2048).optional(), sender: z.string().email().max(254) }),
   z.object({ action: z.literal('pending'), cursor: z.string().uuid().optional() }),
@@ -56,6 +57,16 @@ Deno.serve(async req => {
     };
     const action = input.data;
     if (action.action === 'config') return reply({ sender: config.sender, connected: !!Deno.env.get('GOOGLE_MAIL_API_KEY') });
+    if (action.action === 'connection') {
+      if (!Deno.env.get('GOOGLE_MAIL_API_KEY')) return reply({ status: 'missing', email: null });
+      const res = await fetch(`${BASE}/gmail/v1/users/me/profile`, { headers: gatewayHeaders() });
+      if (!res.ok) {
+        console.error('Gmail connection check failed', res.status, await res.text());
+        return reply({ status: res.status === 401 ? 'expired' : 'unavailable', email: null });
+      }
+      const profile = await res.json();
+      return reply({ status: 'connected', email: profile.emailAddress });
+    }
     if (action.action === 'sender') {
       const { error } = await admin.from('gmail_diagnostic_config').update({ sender: action.sender.toLowerCase(), updated_at: new Date().toISOString() }).eq('workspace_id', workspaceId);
       if (error) throw error;

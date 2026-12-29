@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Mail, RefreshCw } from 'lucide-react';
+import { CheckCircle2, Mail, RefreshCw } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -9,12 +9,19 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { inboxRequest, reportFile, resolveReport, syncDiagnosticInbox, InboxReport, SyncSummary } from '@/services/gmailDiagnosticService';
 import { VIN_PATTERN } from '../../supabase/functions/gmail-diagnostics/rules';
 
+interface GmailConnection { status: 'connected' | 'missing' | 'expired' | 'unavailable'; email: string | null }
+const connectionProblem = {
+  missing: 'No Gmail account is connected. Connect Gmail in Lovable.',
+  expired: 'Gmail access has expired. Reconnect Gmail in Lovable.',
+  unavailable: 'Gmail could not be reached. Try checking again.',
+};
 interface Props { allowSync?: boolean; blocked?: boolean; onImported?: () => Promise<void>; onBusyChange?: (busy: boolean) => void }
 export function GmailDiagnostics({ allowSync = false, blocked = false, onImported, onBusyChange }: Props) {
   const { workspace } = useAuth();
   const cache = useQueryClient();
   const key = ['gmail-diagnostics', workspace?.id];
   const config = useQuery({ queryKey: [...key, 'config'], queryFn: () => inboxRequest<{ sender: string; connected: boolean }>({ action: 'config' }), retry: false });
+  const connection = useQuery({ queryKey: [...key, 'connection'], queryFn: () => inboxRequest<GmailConnection>({ action: 'connection' }), retry: false });
   const [sender, setSender] = useState<string | null>(null);
   const [message, setMessage] = useState('');
   const [failure, setFailure] = useState('');
@@ -40,6 +47,16 @@ export function GmailDiagnostics({ allowSync = false, blocked = false, onImporte
     <CardHeader><CardTitle className="flex items-center gap-2 text-base"><Mail className="h-5 w-5" /> Gmail Diagnostic Reports</CardTitle></CardHeader>
     <CardContent className="space-y-4">
       <p className="text-sm text-muted-foreground">Checks all emails from this sender, reads the VIN inside each PDF, and replaces the report on the car’s most recent job. Older emails never replace a newer imported report.</p>
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border-2 border-border bg-background p-3">
+        <div className="min-w-0" role="status" aria-label="Gmail connection">
+          <p className="text-sm font-bold">Connected Gmail</p>
+          {connection.isFetching ? <p className="text-sm text-muted-foreground">Checking connection…</p>
+            : connection.error ? <p className="text-sm text-destructive">{connection.error.message}</p>
+            : connection.data?.status === 'connected' ? <p className="flex items-center gap-1 break-all text-sm font-medium"><CheckCircle2 className="h-4 w-4 shrink-0" />{connection.data.email}</p>
+            : connection.data && <p className="text-sm text-destructive">{connectionProblem[connection.data.status as keyof typeof connectionProblem]}</p>}
+        </div>
+        <Button variant="outline" size="sm" disabled={connection.isFetching} onClick={() => connection.refetch()}>Check connection</Button>
+      </div>
       <div className="space-y-2">
         <Label htmlFor="diagnostic-sender">Diagnostic sender email</Label>
         <div className="flex gap-2">
@@ -47,7 +64,6 @@ export function GmailDiagnostics({ allowSync = false, blocked = false, onImporte
           <Button variant="outline" disabled={busy || effectiveSender === config.data?.sender} onClick={() => { setFailure(''); senderSave.mutate(); }}>Save sender</Button>
         </div>
       </div>
-      {!config.data?.connected && <p role="alert">Gmail still needs to be connected in Lovable.</p>}
       {allowSync ? <>
         <div className="flex items-center gap-2">
           <Button disabled={busy || blocked || !config.data?.connected || effectiveSender !== config.data.sender} onClick={() => run.mutate()}><RefreshCw className={`mr-2 h-4 w-4 ${run.isPending ? 'animate-spin' : ''}`} />{run.isPending ? 'Syncing inbox…' : 'Sync inbox'}</Button>

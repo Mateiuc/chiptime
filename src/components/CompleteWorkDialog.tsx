@@ -8,7 +8,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Switch } from '@/components/ui/switch';
 import { Separator } from '@/components/ui/separator';
 import { Card, CardContent } from '@/components/ui/card';
-import { Plus, Trash2, Flag, Copy, Cpu, Key, KeyRound, DollarSign } from 'lucide-react';
+import { Plus, Trash2, Flag, Copy, Cpu, Key, KeyRound, DollarSign, Clock } from 'lucide-react';
 import { Part, SessionJob, WorkPeriod } from '@/types';
 import { formatDuration } from '@/lib/formatTime';
 
@@ -21,6 +21,7 @@ interface CompleteWorkDialogProps {
 }
 
 export const CompleteWorkDialog = ({ open, onOpenChange, onComplete, vehicleLabel, sessionPeriods = [] }: CompleteWorkDialogProps) => {
+  const timeWorked = sessionPeriods.reduce((total, period) => total + (period.duration || 0), 0);
   const [description, setDescription] = useState('');
   const [parts, setParts] = useState<Part[]>([]);
   const [needsFollowUp, setNeedsFollowUp] = useState(false);
@@ -150,12 +151,23 @@ export const CompleteWorkDialog = ({ open, onOpenChange, onComplete, vehicleLabe
 
               <div className="space-y-3">
                 <Label className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Billing Options</Label>
+                <div className="flex items-center justify-between gap-3 rounded-lg border-2 border-primary/30 bg-card px-3 py-3" aria-label="Session time worked">
+                  <div className="flex items-center gap-2">
+                    <Clock className="h-5 w-5 text-primary shrink-0" aria-hidden="true" />
+                    <div>
+                      <p className="text-sm font-bold">Time Worked</p>
+                      <p className="text-xs text-muted-foreground">This session · hours : minutes</p>
+                    </div>
+                  </div>
+                  <span className="text-xl font-bold tabular-nums text-primary">{formatDuration(timeWorked)}</span>
+                </div>
                 {/* Min 1hr: single toggle if 1 period, per-period list if 2+ */}
                 {sessionPeriods.length <= 1 ? (
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
                       <Flag className="h-4 w-4 text-primary" />
                       <Label className="text-sm">Min 1 Hour</Label>
+                      <span className="text-xs font-semibold bg-primary/10 text-primary px-2 py-0.5 rounded-full tabular-nums">{formatDuration(sessionPeriods[0]?.duration || 0)}</span>
                     </div>
                     <Switch
                       checked={periodMinHourFlags[0] || false}

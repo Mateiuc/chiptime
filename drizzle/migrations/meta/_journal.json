@@ -22,6 +22,20 @@
       "when": 1797668395655,
       "tag": "0002_paid_rule_on_first_save",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798520118302,
+      "tag": "0003_gmail_diagnostic_inbox",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798520151344,
+      "tag": "0004_diagnostic_inbox_private_access",
+      "breakpoints": true
     }
   ]
 }

@@ -6,3 +6,4 @@
 - Where the browser Contact Picker is missing, route contacts through `parseContactText` (paste or .vcf) instead of hiding or erroring the pick button; iOS browsers cannot open the address book.
 - Read the visitor address in edge functions only through `extractIp` (`_shared/addressKey.ts`, `sb-forwarded-for` first); `cf-connecting-ip` is the shared API proxy, so it makes every visitor look like one.
 - Build every bill file through `billWithDiagnostic` and save it with `downloadBlob`; a report that cannot be attached must surface as a visible error, never a silent plain bill.
+- Gmail diagnostic imports use a pre-provisioned workspace binding, admin-only access, persistent source deduplication and version-checked task patches; this prevents mailbox sharing across workspaces and stale inbox imports from overwriting newer reports or other work.

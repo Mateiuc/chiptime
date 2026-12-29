@@ -10,6 +10,7 @@ import { useNotifications } from '@/hooks/useNotifications';
 import { BackupView } from './BackupView';
 import { CameraSettingsSection } from './CameraSettingsSection';
 import { useIsAdmin } from '@/lib/permissions';
+import { GmailDiagnostics } from './GmailDiagnostics';
 
 interface DesktopSettingsViewProps {
   settings: Settings;
@@ -65,6 +66,7 @@ export const DesktopSettingsView = ({ settings, onSave }: DesktopSettingsViewPro
 
   return (
     <div className="max-w-4xl mx-auto p-6 space-y-6">
+      {isAdmin && <GmailDiagnostics />}
       {/* Notifications — available to all members */}
       <Card>
         <CardHeader>

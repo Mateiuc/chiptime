@@ -1,8 +1,20 @@
 // @vitest-environment jsdom
 import { describe, it, expect } from 'vitest';
 import { exportToXML, parseXMLString } from '@/lib/xmlConverter';
+import { shouldReplace } from '../../../supabase/functions/gmail-diagnostics/rules';
 
 describe('XML backup round trip', () => {
+  it('keeps Gmail replacement metadata so a restored job cannot be overwritten by an older email', () => {
+    const task = {
+      id: 'job1', clientId: 'client1', vehicleId: 'car1', customerName: 'Test', carVin: 'WVWZZZ1JZXW000001',
+      status: 'completed', totalTime: 0, needsFollowUp: false, createdAt: new Date('2026-12-01'), sessions: [],
+      diagnosticPdfPath: 'workspace/job1/report.pdf', diagnosticInboxId: 'report1',
+      diagnosticEmailReceivedAt: '2026-12-29T04:00:00Z', diagnosticEmailSourceKey: 'source1',
+    };
+    const back = parseXMLString(exportToXML({ clients: [], vehicles: [], tasks: [task], settings: { defaultHourlyRate: 75 } } as any));
+    expect(back.tasks[0]).toMatchObject({ diagnosticInboxId: 'report1', diagnosticEmailReceivedAt: '2026-12-29T04:00:00Z', diagnosticEmailSourceKey: 'source1' });
+    expect(shouldReplace(back.tasks[0], '2026-12-28T04:00:00Z', 'older-source')).toBe(false);
+  });
   it('keeps deposits, paid date, deposit used, discounts and portal settings', () => {
     const paidAt = new Date('2026-08-20T06:04:03.199Z');
     const data: any = {

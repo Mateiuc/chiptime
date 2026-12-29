@@ -11,6 +11,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { TaskInlineEditor } from '@/components/TaskInlineEditor';
 import { ImportedBadge } from '@/components/ImportedBadge';
 import { DesktopSettingsView } from '@/components/DesktopSettingsView';
+import { GmailDiagnostics } from '@/components/GmailDiagnostics';
 import { DesktopReportsView } from '@/components/DesktopReportsView';
 import { DesktopInvoiceView } from '@/components/DesktopInvoiceView';
 import { DesktopClientsView } from '@/components/DesktopClientsView';
@@ -114,6 +115,9 @@ const DesktopDashboard = () => {
     schedule: scheduleHook,
   });
   const [saving, setSaving] = useState(false);
+  const [showInbox, setShowInbox] = useState(false);
+  const [inboxBusy, setInboxBusy] = useState(false);
+  const [inboxRefreshFailed, setInboxRefreshFailed] = useState(false);
   const editingNowRef = useRef(false);
 
 
@@ -248,7 +252,7 @@ const DesktopDashboard = () => {
     }
     // The dirty-tracking effect re-baselines when lastSyncAt changes. If the
     // cloud is unchanged since the last pull, the old baseline already matches.
-    await refresh();
+    if (await refresh()) setInboxRefreshFailed(false);
     setLastLoadedAt(new Date());
     toast({ title: 'Reloaded from Cloud' });
   };
@@ -306,6 +310,26 @@ const DesktopDashboard = () => {
 
 
   const { toast } = useNotifications();
+
+  const handleInboxImported = async () => {
+    if (!(await refresh())) {
+      setInboxRefreshFailed(true);
+      throw new Error('Reports may be saved, but the desktop could not reload them. Press Reload before saving other changes.');
+    }
+    setInboxRefreshFailed(false);
+    const fresh = await appSyncService.pullFromCloud();
+    if (!fresh) return;
+    const { clients: savedClients, vehicles: savedVehicles, tasks: savedTasks, settings: savedSettings } = fresh.data;
+    // The client page holds its own snapshot; update it with the committed reports too.
+    for (const client of savedClients.filter(c => c.portalId)) {
+      await syncPortalToCloud(client, savedVehicles, savedTasks, savedSettings.defaultHourlyRate,
+        savedSettings.defaultCloningRate, savedSettings.defaultProgrammingRate, savedSettings.defaultAddKeyRate,
+        savedSettings.defaultAllKeysLostRate, savedSettings.paymentLink, savedSettings.paymentLabel,
+        savedSettings.paymentMethods, client.portalLogoUrl || savedSettings.portalLogoUrl,
+        client.portalBgColor || savedSettings.portalBgColor, client.portalBusinessName || savedSettings.portalBusinessName,
+        client.portalBgImageUrl || savedSettings.portalBgImageUrl);
+    }
+  };
 
   // Self-heal: only one timer may run at a time.
   const timerHealedRef = useRef(false);
@@ -1237,7 +1261,11 @@ const DesktopDashboard = () => {
                 className="flex-1 px-2 text-xs md:flex-none md:px-3 md:text-sm bg-primary-foreground/20 hover:bg-primary-foreground/30 text-primary-foreground border border-primary-foreground/30">
                 <Plus className="h-4 w-4 mr-1" /> Vehicle
               </Button>
-            <Button variant="outline" size="sm" onClick={handleReloadFromCloud} disabled={syncing || saving}
+            {mayMarkPaid && <Button variant="outline" size="sm" onClick={() => setShowInbox(true)} disabled={syncing || saving || inboxBusy}
+              className="flex-1 px-2 text-xs md:flex-none md:px-3 md:text-sm bg-transparent border-primary-foreground/30 text-primary-foreground hover:bg-primary-foreground/10 hover:text-primary-foreground">
+              <Mail className="h-4 w-4 mr-1" /> Sync inbox
+            </Button>}
+            <Button variant="outline" size="sm" onClick={handleReloadFromCloud} disabled={syncing || saving || inboxBusy}
               title={isDirty ? `Reload will discard ${dirtyCount} unsaved change${dirtyCount === 1 ? '' : 's'}` : 'Pull latest from Cloud'}
               className="flex-1 px-2 text-xs md:flex-none md:px-3 md:text-sm bg-transparent border-primary-foreground/30 text-primary-foreground hover:bg-primary-foreground/10 hover:text-primary-foreground">
               <Download className={`h-4 w-4 mr-1 ${syncing ? 'animate-spin' : ''}`} />
@@ -1246,7 +1274,7 @@ const DesktopDashboard = () => {
             <Button
               size="sm"
               onClick={handleSaveToCloud}
-              disabled={saving || syncing || !isDirty}
+              disabled={saving || syncing || inboxBusy || inboxRefreshFailed || !isDirty}
               title={isDirty ? `Push ${dirtyCount} change${dirtyCount === 1 ? '' : 's'} to Cloud` : 'No unsaved changes'}
               className={
                 'flex-1 px-2 text-xs md:flex-none md:px-3 md:text-sm ' + (isDirty
@@ -1294,6 +1322,14 @@ const DesktopDashboard = () => {
           </div>
         </div>
       </header>
+
+      <Dialog open={showInbox} onOpenChange={open => { if (!inboxBusy) setShowInbox(open); }}>
+        <DialogContent className="left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[min(95vw,48rem)] max-w-3xl max-h-[85dvh] overflow-y-auto rounded-xl content-start" onEscapeKeyDown={event => { if (inboxBusy) event.preventDefault(); }} onPointerDownOutside={event => { if (inboxBusy) event.preventDefault(); }}>
+          <DialogHeader><DialogTitle>Sync diagnostic inbox</DialogTitle></DialogHeader>
+          {inboxRefreshFailed && <p role="alert" className="text-destructive">Reload the desktop before saving more changes.</p>}
+          <GmailDiagnostics allowSync blocked={isDirty || inboxRefreshFailed} onImported={handleInboxImported} onBusyChange={setInboxBusy} />
+        </DialogContent>
+      </Dialog>
 
 
       {/* Main content */}

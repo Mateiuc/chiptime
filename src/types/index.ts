@@ -154,6 +154,9 @@ export interface Task {
   billingLock?: BillingLock;
   diagnosticPdfUrl?: string; // Last-known signed URL (may expire)
   diagnosticPdfPath?: string; // Storage path in private bucket (canonical)
+  diagnosticInboxId?: string; // Persistent Gmail import record (deduplication)
+  diagnosticEmailReceivedAt?: string; // Newer email reports win during inbox sync
+  diagnosticEmailSourceKey?: string; // Stable tie-breaker for equal email timestamps
   createdBy?: string; // user_id of the worker who created this task
 }
 

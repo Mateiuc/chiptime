@@ -87,6 +87,93 @@ export type Database = {
           },
         ]
       }
+      gmail_diagnostic_config: {
+        Row: {
+          sender: string
+          updated_at: string
+          workspace_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          sender: string
+          updated_at?: string
+          workspace_id: string
+        }
+        Update: {
+          sender?: string
+          updated_at?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "gmail_diagnostic_config_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: true
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      gmail_diagnostic_reports: {
+        Row: {
+          created_at: string
+          file_name: string
+          id: string
+          message_id: string
+          reason: string | null
+          received_at: string
+          sender: string
+          source_key: string
+          status: string
+          storage_path: string
+          task_id: string | null
+          updated_at: string
+          vin: string | null
+          workspace_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          file_name: string
+          id?: string
+          message_id: string
+          reason?: string | null
+          received_at: string
+          sender: string
+          source_key: string
+          status?: string
+          storage_path: string
+          task_id?: string | null
+          updated_at?: string
+          vin?: string | null
+          workspace_id: string
+        }
+        Update: {
+          created_at?: string
+          file_name?: string
+          id?: string
+          message_id?: string
+          reason?: string | null
+          received_at?: string
+          sender?: string
+          source_key?: string
+          status?: string
+          storage_path?: string
+          task_id?: string | null
+          updated_at?: string
+          vin?: string | null
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "gmail_diagnostic_reports_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "gmail_diagnostic_config"
+            referencedColumns: ["workspace_id"]
+          },
+        ]
+      }
       invite_redeem_failures: {
         Row: {
           id: number

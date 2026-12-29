@@ -1,0 +1,4 @@
+CREATE POLICY "Admins read staged diagnostic PDFs" ON storage.objects FOR SELECT TO authenticated USING (bucket_id = 'diagnostic-inbox' AND (storage.foldername(name))[1] IN (SELECT workspace_id::text FROM public.workspace_members WHERE user_id=(select auth.uid()) AND role IN ('owner','admin')));
+ALTER POLICY "Admins read inbox configuration" ON public.gmail_diagnostic_config USING (public.is_workspace_admin((select auth.uid()),workspace_id));
+ALTER POLICY "Admins edit diagnostic sender" ON public.gmail_diagnostic_config USING (public.is_workspace_admin((select auth.uid()),workspace_id)) WITH CHECK (public.is_workspace_admin((select auth.uid()),workspace_id));
+ALTER POLICY "Admins read diagnostic imports" ON public.gmail_diagnostic_reports USING (public.is_workspace_admin((select auth.uid()),workspace_id));

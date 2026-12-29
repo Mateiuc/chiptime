@@ -96,6 +96,9 @@ export const exportToXML = (data: DatabaseExport): string => {
     if (task.billingLock) xml += `billingLock="${escapeXML(JSON.stringify(task.billingLock))}" `;
     if (task.diagnosticPdfUrl) xml += `diagnosticPdfUrl="${escapeXML(task.diagnosticPdfUrl)}" `;
     if (task.diagnosticPdfPath) xml += `diagnosticPdfPath="${escapeXML(task.diagnosticPdfPath)}" `;
+    if (task.diagnosticInboxId) xml += `diagnosticInboxId="${escapeXML(task.diagnosticInboxId)}" `;
+    if (task.diagnosticEmailReceivedAt) xml += `diagnosticEmailReceivedAt="${escapeXML(task.diagnosticEmailReceivedAt)}" `;
+    if (task.diagnosticEmailSourceKey) xml += `diagnosticEmailSourceKey="${escapeXML(task.diagnosticEmailSourceKey)}" `;
     if (task.createdBy) xml += `createdBy="${escapeXML(task.createdBy)}" `;
     xml += `>\n`;
 
@@ -361,6 +364,9 @@ export const parseXMLString = (xmlText: string): DatabaseExport => {
       }
       if (taskNode.getAttribute('diagnosticPdfUrl')) task.diagnosticPdfUrl = taskNode.getAttribute('diagnosticPdfUrl')!;
       if (taskNode.getAttribute('diagnosticPdfPath')) task.diagnosticPdfPath = taskNode.getAttribute('diagnosticPdfPath')!;
+      if (taskNode.getAttribute('diagnosticInboxId')) task.diagnosticInboxId = taskNode.getAttribute('diagnosticInboxId')!;
+      if (taskNode.getAttribute('diagnosticEmailReceivedAt')) task.diagnosticEmailReceivedAt = taskNode.getAttribute('diagnosticEmailReceivedAt')!;
+      if (taskNode.getAttribute('diagnosticEmailSourceKey')) task.diagnosticEmailSourceKey = taskNode.getAttribute('diagnosticEmailSourceKey')!;
       if (taskNode.getAttribute('createdBy')) task.createdBy = taskNode.getAttribute('createdBy')!;
       // Phase 2: legacy `billedAmount` attribute on backups is silently dropped.
 

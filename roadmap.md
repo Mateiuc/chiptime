@@ -23,7 +23,7 @@
 - [x] Wrong client-page PIN tries counted per visitor address
 
 ## Gmail diagnostic import
-- [ ] Connect Gmail (user authorization required)
-- [ ] Desktop-only Sync inbox and editable sender in Settings
-- [ ] Read VIN inside PDFs, match latest job and replace diagnostic attachment
-- [ ] Persist processed and unmatched reports; test imports and access controls
+- [x] Connect Gmail
+- [x] Desktop-only Sync inbox and editable sender in Settings
+- [x] Read VIN inside PDFs, match latest job and replace diagnostic attachment
+- [x] Persist processed and unmatched reports; test imports and access controls
